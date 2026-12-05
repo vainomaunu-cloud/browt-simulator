@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browt Simulator</title>
+  <link rel="icon" type="image/png" href="browt%20front.png">
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #22331a; user-select: none; }
+    body { display: flex; align-items: center; justify-content: center; }
+    canvas { display: block; image-rendering: crisp-edges; image-rendering: pixelated; touch-action: none; outline: none; }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="1024" height="576" tabindex="0"></canvas>
+  <noscript>Browt Simulator tarvitsee JavaScriptin.</noscript>
+  <script src="level.js" charset="utf-8"></script>
+  <script src="level2.js" charset="utf-8"></script>
+  <script src="game.js" charset="utf-8"></script>
+</body>
+</html>
