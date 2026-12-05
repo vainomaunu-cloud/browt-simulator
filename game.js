@@ -14,7 +14,7 @@
 // ---------------- Perusasetukset (näitä voi muuttaa) ----------------
 const W = 1024, H = 576;   // pelin oma resoluutio, skaalautuu ikkunan kokoon
 const TILE = 48;           // ruudun ja browtin koko (48x48)
-const PRICES = { cosmic: 50, angry: 75 };   // kaupan hinnat kolikkoina
+const PRICES = { cosmic: 50, angry: 75, exotic: 100 };   // kaupan hinnat kolikkoina
 const ADVENT = { days: 24, coins: 50, prizeDay: 24, prize: 'christmas' };   // joulukalenteri: joka luukusta 50 kolikkoa, luukusta 24 christmas browt
 const STEP = 1 / 120;      // fysiikan aika-askel sekunteina
 
@@ -112,6 +112,14 @@ const SKINS = {
     fill: '#ffe6e0', border: '#8a1c1c', text: '#8a1c1c',
     btn: { fill: '#f07a6a', hover: '#f7a194', border: '#6a1010', text: '#ffffff', shadow: '#6a1010' },
   },
+  exotic: {
+    name: 'EXOTIC BROWT', short: 'EXOTIC', price: PRICES.exotic, front: 'exoticFront', side: 'exoticSide', back: 'exoticBack',
+    drop: { front: 0, side: 0, back: 0 }, colors: ['#6FE8B8', '#FFB23C', '#4FD0E0', '#FFE14D'], theme: 'tropic',
+    power: { kind: 'blast', text: 'EXPLODES NEARBY', hint: 'X = EXPLODE' },                // voima: räjäyttää pienen alueen ympäriltään
+    trail: { colors: ['#6FE8B8', '#FFB23C', '#4FD0E0', '#FFE14D'], vy: -20, g: 0 },               // värikkäitä kipinöitä
+    fill: '#e6fff4', border: '#1f6a55', text: '#1f6a55',
+    btn: { fill: '#3fbf94', hover: '#6fd9b3', border: '#14513f', text: '#ffffff', shadow: '#14513f' },
+  },
   // joulukalenterin luukusta 24 (ei myydä kaupassa)
   christmas: {
     name: 'CHRISTMAS BROWT', short: 'CHRISTMAS', price: 0, calendar: true, front: 'christmasFront', side: 'christmasSide', back: 'christmasBack',
@@ -122,8 +130,8 @@ const SKINS = {
     btn: { fill: '#e8483a', hover: '#f27c6e', border: '#1f5a2a', text: '#ffffff', shadow: '#8a1c1c' },
   },
 };
-const SKIN_ORDER = ['browt', 'cosmic', 'angry', 'christmas'];   // järjestys Skins-ruudulla
-const SHOP_ITEMS = ['cosmic', 'angry'];            // mitä kaupassa myydään
+const SKIN_ORDER = ['browt', 'cosmic', 'angry', 'exotic', 'christmas'];   // järjestys Skins-ruudulla
+const SHOP_ITEMS = ['cosmic', 'angry', 'exotic'];          // mitä kaupassa myydään
 
 // ---------------- Parkour-kentät (level.js ja level2.js) ----------------
 const LEVELS = [
@@ -136,7 +144,7 @@ const LEVELS = [
 // ---------------- Tallennus (kolikot ja skinit säilyvät) ----------------
 const SAVE_KEY = 'browtSimulator.save.v1';
 function defaultSave() {
-  return { coins: 0, owned: { browt: true, cosmic: false, angry: false, christmas: false }, skin: 'browt', bests: { p1: null, p2: null }, completions: 0, muted: false,
+  return { coins: 0, owned: { browt: true, cosmic: false, angry: false, exotic: false, christmas: false }, skin: 'browt', bests: { p1: null, p2: null }, completions: 0, muted: false,
     advent: { year: 0, opened: [] } };   // advent = joulukalenterin avatut luukut
 }
 function loadSave() {
@@ -175,9 +183,10 @@ const IMAGE_FILES = {
   angryFront: 'angry browt front.png', angrySide: ['angry browt side.png', 'angry bort side.png'], angryBack: 'angry browt back.png',
   gecku: ['geckua.png', 'gecku.png'], pombo: ['pombon.png', 'pombo.png'],   // viholliset (katsovat vasemmalle)
   // christmas browt: jos näitä kuvia ei ole kansiossa, peli piirtää browtille joulupipon
-  christmasFront: ['christmas browt front.png', 'chistmas browt front.png'],
-  christmasSide: ['christmas browt side.png', 'chistmas browt side.png'],
-  christmasBack: ['christmas browt back.png', 'chistmas browt back.png'],
+  christmasFront: ['christmas browt front.png', 'christmas browt  front.png', 'chistmas browt front.png', 'christams browt front.png'],
+  christmasSide: ['christmas browt side.png', 'christams browt side.png', 'chistmas browt side.png'],
+  christmasBack: ['christmas browt back.png', 'christams browt back.png', 'chistmas browt back.png'],
+  exoticFront: ['exotic browt front.png', 'exotic browt.png'], exoticSide: 'exotic browt side.png', exoticBack: 'exotic browt back.png',
 };
 const OPTIONAL_IMAGES = ['christmasFront', 'christmasSide', 'christmasBack'];
 const IMG = {};
@@ -288,6 +297,7 @@ const Sound = {
   charge() { this.tone(200, 0.5, 'triangle', 0.05, 520); },                                         // pombo latautuu
   fire() { this.tone(300, 0.3, 'sawtooth', 0.05, 70); this.tone(150, 0.25, 'square', 0.03, 60); }, // pombo ampuu
   throwSnow() { this.tone(900, 0.08, 'triangle', 0.05, 400); },                                    // lumipallo lentää
+  boom() { this.tone(170, 0.4, 'sawtooth', 0.1, 40); this.tone(90, 0.45, 'square', 0.08, 30, 0.03); this.tone(1400, 0.07, 'square', 0.03, 300); }, // exotic räjähtää
   oink() { this.tone(300, 0.09, 'square', 0.05, 200); this.tone(260, 0.12, 'square', 0.05, 150, 0.1); }, // possu röhkäisee
   door() {   // kalenterin luukku narahtaa auki ja kolikko kilahtaa
     this.tone(150, 0.12, 'square', 0.04, 240);
@@ -941,7 +951,7 @@ function startLevel(i) {
   const spawn = { x: L.start.c * TILE + TILE / 2 - p.w / 2, y: (L.start.r + 1) * TILE - p.h };
   p.x = spawn.x; p.y = spawn.y;
   P = { level: currentLevel, L, p, spawn, cam: { x: 0, y: 0 }, look: 70, acc: 0, time: 0, timerOn: false, deaths: 0, paused: false,
-    won: false, wonT: 0, newBest: false, msg: 'REACH THE FLAG!', msgT: 2.5, parts: [], foes: makeFoes(L), fire: [], pops: [], shots: [], throwT: 0 };
+    won: false, wonT: 0, newBest: false, msg: 'REACH THE FLAG!', msgT: 2.5, parts: [], foes: makeFoes(L), fire: [], pops: [], shots: [], blasts: [], throwT: 0 };
   P.cam.x = clamp(p.x + p.w / 2 - W / 2 + P.look, 0, Math.max(0, L.width - W));
   P.cam.y = clamp(p.y + p.h / 2 - H * 0.55, 0, Math.max(0, L.height - H));
   setState('play');
@@ -1171,6 +1181,7 @@ function resetFoes() {
   }
   P.fire.length = 0;
   P.shots.length = 0;
+  P.blasts.length = 0;
 }
 const onScreen = (o) => o.x - P.cam.x > -80 && o.x - P.cam.x < W + 80 && o.y - P.cam.y > -80 && o.y - P.cam.y < H + 80;
 function circleHitsBox(cx, cy, r, x, y, w, h) {
@@ -1296,8 +1307,27 @@ const THROWS = {
   snow: { speed: 560, up: 40, g: 300, r: 6, life: 1.2, dmg: 1, wait: 0.3, bounces: 0, colors: ['#ffffff', '#d8ecff', '#a8d8ff'] },
   pig: { speed: 420, up: 180, g: 1200, r: 10, life: 2.2, dmg: 2, wait: 0.5, bounces: 2, colors: ['#6ccf3a', '#9be36b', '#2f6a1a'] },
 };
+// exotic browt: räjähdys browtin ympärillä (r = säde pikseleinä, wait = odotusaika sekunteina)
+const BLAST = { r: 110, wait: 1.0, dmg: 3, life: 0.35 };
+function blastPower() {
+  const p = P.p, x = p.x + p.w / 2, y = p.y + p.h / 2;
+  P.throwT = BLAST.wait;
+  P.blasts.push({ x, y, t: 0 });
+  shake = Math.max(shake, 0.25);
+  Sound.boom();
+  burst(P.parts, x, y, SKINS.exotic.colors.concat(['#ffffff', '#fff27a']), 44, 440, { up: 80, life: 0.6, g: 300 });
+  for (const f of P.foes) {
+    if (!f.dead && circleHitsBox(x, y, BLAST.r, f.x, f.y, f.w, f.h)) hitFoe(f, BLAST.dmg, 'BOOM!');
+  }
+  for (let j = P.fire.length - 1; j >= 0; j--) {   // räjähdys sammuttaa lähellä olevat tulipallot
+    const b = P.fire[j];
+    if ((b.x - x) ** 2 + (b.y - y) ** 2 < BLAST.r ** 2) P.fire.splice(j, 1);
+  }
+  p.sx = 1.3; p.sy = 0.75;
+}
 function throwPower() {
   const pw = SKINS[save.skin].power, p = P.p;
+  if (pw && pw.kind === 'blast' && P.throwT <= 0) { blastPower(); return; }
   if (!pw || !THROWS[pw.kind] || P.throwT > 0) return;
   const T = THROWS[pw.kind];
   P.throwT = T.wait;
@@ -1307,10 +1337,10 @@ function throwPower() {
   p.sx = 1.15; p.sy = 0.9;
   if (pw.kind === 'pig') Sound.oink(); else Sound.throwSnow();
 }
-function hitFoe(f, s) {
-  const T = THROWS[s.kind];
-  if (f.kind === 'gecku') { squishGecku(f, s.kind === 'pig' ? 'OINK!' : 'SPLAT!'); return; }
-  f.hp -= T.dmg; f.hitT = 0.15; f.squash = 0.6;
+// osuma viholliseen: gecku litistyy heti, pombolta lähtee dmg verran elämää
+function hitFoe(f, dmg, text) {
+  if (f.kind === 'gecku') { squishGecku(f, text); return; }
+  f.hp -= dmg; f.hitT = 0.15; f.squash = 0.6;
   if (f.hp <= 0) {   // pombo sammuu
     f.dead = true; f.deadT = 0.5;
     Sound.stomp();
@@ -1320,6 +1350,7 @@ function hitFoe(f, s) {
 }
 function stepShots(dt) {
   const L = P.L;
+  for (let i = P.blasts.length - 1; i >= 0; i--) if ((P.blasts[i].t += dt) > BLAST.life) P.blasts.splice(i, 1);
   for (let i = P.shots.length - 1; i >= 0; i--) {
     const s = P.shots[i], T = THROWS[s.kind];
     s.t += dt; s.life -= dt;
@@ -1336,7 +1367,7 @@ function stepShots(dt) {
     if (!gone) {   // osuuko viholliseen?
       for (const f of P.foes) {
         if (f.dead || !circleHitsBox(s.x, s.y, T.r, f.x, f.y, f.w, f.h)) continue;
-        hitFoe(f, s); gone = true; break;
+        hitFoe(f, T.dmg, s.kind === 'pig' ? 'OINK!' : 'SPLAT!'); gone = true; break;
       }
     }
     if (!gone) {   // lumipallo ja possu sammuttavat pombon tulen
@@ -1364,6 +1395,22 @@ function drawShots(cx, cy) {
       ctx.drawImage(img, -img.width / 2, -img.height / 2 - 1);
       ctx.restore();
     } else ctx.drawImage(ART.snowball, x - 6, y - 6);
+  }
+  // exotic browtin räjähdys: välähdys ja laajeneva värikäs rengas
+  for (const b of P.blasts) {
+    const k = b.t / BLAST.life, x = Math.round(b.x - cx), y = Math.round(b.y - cy);
+    if (k < 0.3) {
+      ctx.globalAlpha = 0.55 * (1 - k / 0.3); ctx.fillStyle = '#fff6c8';
+      ctx.beginPath(); ctx.arc(x, y, BLAST.r * (0.5 + k), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1 - k * 0.7;
+    const cols = SKINS.exotic.colors;
+    for (let j = 0; j < 3; j++) {
+      ctx.strokeStyle = cols[(j + Math.floor(b.t * 20)) % cols.length];
+      ctx.lineWidth = Math.max(2, Math.round(8 * (1 - k)));
+      ctx.beginPath(); ctx.arc(x, y, Math.max(1, BLAST.r * (0.25 + 0.75 * k) - j * 12), 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 }
 function drawFoes(cx, cy) {
@@ -1677,8 +1724,9 @@ function drawStall(x, y, hov) {
   ctx.fillStyle = '#d8a468'; ctx.fillRect(x + 40, y + 4 + sb, 140, 4);
   drawText('SHOP', x + 110, y + 9 + sb, 5, '#fff3c4', 'center', '#6e4626');
   // myynnissä olevat browtit seisovat tiskillä
+  const step = SHOP_ITEMS.length > 2 ? 68 : 96, mid = (i) => x + 110 + Math.round((i - (SHOP_ITEMS.length - 1) / 2) * step);
   SHOP_ITEMS.forEach((id, i) => {
-    drawSprite(skinImg(id, 'front'), x + 14 + i * 96, y + 98 + Math.round(Math.sin(time * 2.5 + i * 1.7) * 3), 2);
+    drawSprite(skinImg(id, 'front'), mid(i) - 48, y + 98 + Math.round(Math.sin(time * 2.5 + i * 1.7) * 3), 2);
   });
   // tiski
   ctx.fillStyle = '#8a5a2e'; ctx.fillRect(x - 6, y + 194, 232, 14);
@@ -1688,10 +1736,13 @@ function drawStall(x, y, hov) {
   ctx.fillRect(x + 217, y + 208, 3, 64);
   // hintalaput tiskin edessä
   SHOP_ITEMS.forEach((id, i) => {
-    const tx = x + 34 + i * 96, ty = y + 222;
+    const tx = mid(i) - 28, ty = y + 222;
     ctx.fillStyle = '#5B5834'; ctx.fillRect(tx, ty, 56, 28);
     ctx.fillStyle = '#fffdf0'; ctx.fillRect(tx + 2, ty + 2, 52, 24);
-    if (!save.owned[id]) { ctx.drawImage(ART.coin, tx + 6, ty + 8, 12, 12); drawText(String(SKINS[id].price), tx + 22, ty + 7, 2, '#5B5834'); }
+    if (!save.owned[id]) {   // kolikko + hinta keskelle lappua
+      const pr = String(SKINS[id].price), lx = Math.round(tx + 28 - (15 + textWidth(pr, 2)) / 2);
+      ctx.drawImage(ART.coin, lx, ty + 8, 12, 12); drawText(pr, lx + 15, ty + 7, 2, '#5B5834');
+    }
     else drawText('SOLD', tx + 28, ty + 7, 2, '#b8302a', 'center');
   });
   if (hov) { ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x - 6, y, 232, 272); }
@@ -1935,9 +1986,45 @@ function drawSnowy(x, y, w, h) {
   drawSnow(x, y, w, h - 30, 26, 26);
   ctx.restore();
 }
+// exotic browtin trooppinen tausta: auringonlasku, meri, hiekka ja palmu
+function drawTropic(x, y, w, h) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  const sky = h - 70, bands = 7;
+  for (let i = 0; i < bands; i++) {
+    ctx.fillStyle = mix('#ff6fa8', '#ffd36b', i / (bands - 1));
+    ctx.fillRect(x, y + Math.floor((i * sky) / bands), w, Math.ceil(sky / bands) + 1);
+  }
+  const sx = x + Math.round(w * 0.3), sy = y + sky - 6;   // aurinko laskee mereen
+  ctx.fillStyle = '#fff3a8'; ctx.fillRect(sx - 24, sy - 16, 48, 32); ctx.fillRect(sx - 16, sy - 24, 32, 48);
+  ctx.fillStyle = '#1fa6b8'; ctx.fillRect(x, y + sky, w, 36);
+  ctx.fillStyle = '#7fe3e8';
+  for (let i = 0; i < 12; i++) {
+    const wx = x + ((hash(i, 61) % w) + Math.floor(time * 10)) % w, wy = y + sky + 5 + (i % 3) * 10;
+    ctx.fillRect(wx, wy, 10 + (i % 2) * 6, 2);
+  }
+  ctx.fillStyle = '#f2cf86'; ctx.fillRect(x, y + h - 34, w, 34);
+  ctx.fillStyle = '#ffe3a8'; ctx.fillRect(x, y + h - 34, w, 4);
+  // palmu oikeassa reunassa
+  const px = x + w - 30, base = y + h - 30, sway = Math.sin(time * 1.5) * 2;
+  for (let i = 0; i < 12; i++) {
+    const bx = Math.round(px - i * i * 0.12 + sway * (i / 12));
+    ctx.fillStyle = i % 2 ? '#8a5a2e' : '#a8743f'; ctx.fillRect(bx, base - i * 10 - 10, 10, 10);
+  }
+  const tx = Math.round(px - 17 + sway), ty = base - 128;
+  ctx.fillStyle = '#2f9a3a';
+  for (const [dx, dy] of [[-40, 6], [-26, -6], [16, -6], [30, 6]]) {
+    ctx.fillRect(tx + 5 + Math.min(0, dx), ty + Math.min(0, dy) + 4, Math.abs(dx), 8);
+    ctx.fillRect(tx + 5 + dx - (dx < 0 ? 0 : 8), ty + 4 + dy, 8, 12);
+  }
+  ctx.fillStyle = '#4fc04a'; ctx.fillRect(tx - 6, ty - 4, 30, 10);
+  ctx.fillStyle = '#6b3f1f'; ctx.fillRect(tx + 2, ty + 8, 6, 6); ctx.fillRect(tx + 10, ty + 9, 6, 6);   // kookospähkinät
+  ctx.restore();
+}
 function drawSkinWindow(id, x, y, w, h) {
   const th = SKINS[id].theme;
-  if (th === 'cosmic') drawStarry(x, y, w, h);
+  if (th === 'tropic') drawTropic(x, y, w, h);
+  else if (th === 'cosmic') drawStarry(x, y, w, h);
   else if (th === 'fire') drawFiery(x, y, w, h);
   else if (th === 'snow') drawSnowy(x, y, w, h);
   else drawMeadow(x, y, w, h);
@@ -1951,7 +2038,8 @@ function drawShopCard(id, x, y, w, h, phase) {
   drawSkinWindow(id, x + 20, y + 20, w - 40, 220);
   const v = TURNTABLE[Math.floor(time / 0.9 + phase) % 4];
   drawSprite(skinImg(id, v[0]), x + w / 2 - 96, y + 32 + sk.drop[v[0]] * 4 + Math.round(Math.sin(time * 3 + phase) * 4), 4, v[1]);
-  drawText(sk.name, x + w / 2, y + 256, 4, sk.text, 'center');
+  const ns = textWidth(sk.name, 4) <= w - 24 ? 4 : 3;   // pitkä nimi pienemmällä
+  drawText(sk.name, x + w / 2, y + 256 + (ns === 3 ? 4 : 0), ns, sk.text, 'center');
   const bx = x + w / 2 - 110, by = y + 340;
   if (!owned) {
     const pw = 46 + textWidth(String(sk.price), 5), px = Math.round(x + w / 2 - pw / 2);
@@ -1974,7 +2062,7 @@ function drawShop() {
   if (uiButton(24, 24, 170, 56, '< BACK')) { setState('lobby'); return; }
   drawCoinPanel(W - 264, 24);
   // tuotekortit vierekkäin
-  const w = 360, gap = 40, x0 = Math.round((W - (SHOP_ITEMS.length * w + (SHOP_ITEMS.length - 1) * gap)) / 2);
+  const n = SHOP_ITEMS.length, gap = n > 2 ? 20 : 40, w = Math.min(360, Math.floor((W - 48 - (n - 1) * gap) / n)), x0 = Math.round((W - (SHOP_ITEMS.length * w + (SHOP_ITEMS.length - 1) * gap)) / 2);
   SHOP_ITEMS.forEach((id, i) => drawShopCard(id, x0 + i * (w + gap), 104, w, 404, i * 2));
   if (shopUI.msgT > 0) drawMsgBox(shopUI.msg, 524, shopUI.color);
   else if (nextShopItem()) drawMsgBox('PLAY PARKOUR TO GET COINS! (+' + LEVELS.map((lv) => lv.reward).join(' / +') + ')', 524, '#6e4626');
@@ -1988,6 +2076,19 @@ function drawMsgBox(text, y, color) {
 }
 
 // ======================= SKINIT =======================
+// pieni teksti keskelle; jos se ei mahdu leveyteen maxW, se jaetaan kahdelle riville
+function drawWrapped(text, cx, y, maxW, color) {
+  if (textWidth(text, 2) <= maxW) { drawText(text, cx, y, 2, color, 'center'); return; }
+  const words = text.split(' ');
+  let best = null;
+  for (let i = 1; i < words.length; i++) {
+    const a = words.slice(0, i).join(' '), b = words.slice(i).join(' '), m = Math.max(textWidth(a, 2), textWidth(b, 2));
+    if (!best || m < best.m) best = { a, b, m };
+  }
+  if (!best) { drawText(text, cx, y, 2, color, 'center'); return; }
+  drawText(best.a, cx, y - 9, 2, color, 'center');
+  drawText(best.b, cx, y + 9, 2, color, 'center');
+}
 function updateSkins() {
   if (wasPressed('Escape')) setState('lobby');
 }
@@ -1999,30 +2100,33 @@ function drawSkins() {
   drawText('SKINS', W / 2, 26, 6, '#78A448', 'center', '#58713C');
   if (uiButton(24, 24, 170, 56, '< BACK')) { setState('lobby'); return; }
   drawCoinPanel(W - 264, 24);
-  // kortit vierekkäin (4 browtia)
-  const n = SKIN_ORDER.length, gap = 14, w = Math.min(280, Math.floor((W - 48 - (n - 1) * gap) / n));
+  // kortit vierekkäin (kapeammat, kun browteja on enemmän)
+  const n = SKIN_ORDER.length, gap = n > 4 ? 10 : 14, w = Math.min(280, Math.floor((W - 32 - (n - 1) * gap) / n));
   const x0 = Math.round((W - (n * w + (n - 1) * gap)) / 2);
+  const sc = w >= 224 ? 4 : 3, ss = TILE * sc;   // browtin suurennos korttiin
   for (let i = 0; i < n; i++) {
     const id = SKIN_ORDER[i], sk = SKINS[id];
-    const x = x0 + i * (w + gap), y = 112, h = 400, sx = Math.round(x + w / 2 - 96);
+    const x = x0 + i * (w + gap), y = 112, h = 400, sx = Math.round(x + w / 2 - ss / 2), sy = y + 220 - ss;
     const owned = save.owned[id], eq = save.skin === id;
     drawPanel(x, y, w, h, eq ? '#fbffe9' : '#eaf6da', eq ? '#2f5d1f' : '#58713C');
     drawSkinWindow(id, x + 16, y + 16, w - 32, 214);
-    if (owned) drawSprite(skinImg(id, 'front'), sx, y + 28 + sk.drop.front * 4 + (eq ? Math.round(Math.sin(time * 3) * 4) : 0), 4);
+    if (owned) drawSprite(skinImg(id, 'front'), sx, sy + sk.drop.front * sc + (eq ? Math.round(Math.sin(time * 3) * 4) : 0), sc);
     else {
-      if (ART.silhouettes && ART.silhouettes[id]) ctx.drawImage(ART.silhouettes[id], sx, y + 28, 192, 192);
-      ctx.drawImage(ART.lock, sx + 75, y + 96, 42, 48);
+      if (ART.silhouettes && ART.silhouettes[id]) ctx.drawImage(ART.silhouettes[id], sx, sy, ss, ss);
+      ctx.drawImage(ART.lock, sx + ss / 2 - 21, sy + ss / 2 - 28, 42, 48);
     }
-    const ns = textWidth(sk.name, 3) <= w - 14 ? 3 : 2;   // pitkä nimi pienemmällä
-    drawText(sk.name, x + w / 2, y + 246 + (ns === 2 ? 4 : 0), ns, '#5B5834', 'center');
-    const bx = x + 24, by = y + 318, bw = w - 48, bh = 52;
-    if (owned && sk.power) drawText(sk.power.text, x + w / 2, y + 284, 2, '#3f7a2a', 'center');   // skinin voima
+    let nm = sk.name, ns = 3;   // pitkä nimi pienemmällä tai lyhyenä
+    if (textWidth(nm, 3) > w - 14) ns = 2;
+    if (textWidth(nm, 2) > w - 14) { nm = sk.short; ns = textWidth(nm, 3) <= w - 14 ? 3 : 2; }
+    drawText(nm, x + w / 2, y + 246 + (ns === 2 ? 4 : 0), ns, '#5B5834', 'center');
+    const bx = x + 16, by = y + 318, bw = w - 32, bh = 52;
+    if (owned && sk.power) drawWrapped(sk.power.text, x + w / 2, y + 284, w - 16, '#3f7a2a');   // skinin voima
     if (!owned) {
       if (sk.calendar) {   // christmas browt saadaan joulukalenterista
-        drawText('CALENDAR DOOR ' + ADVENT.prizeDay, x + w / 2, y + 284, 2, sk.text, 'center');
+        drawWrapped('CALENDAR DOOR ' + ADVENT.prizeDay, x + w / 2, y + 284, w - 16, sk.text);
         if (uiButton(bx, by, bw, bh, 'CALENDAR', sk.btn)) { setState('calendar'); return; }
       } else {
-        drawText('SHOP: ' + sk.price + ' COINS', x + w / 2, y + 284, 2, sk.text, 'center');
+        drawWrapped('SHOP: ' + sk.price + ' COINS', x + w / 2, y + 284, w - 16, sk.text);
         if (uiButton(bx, by, bw, bh, 'SHOP', sk.btn)) { setState('shop'); return; }
       }
     } else if (eq) drawBadge(bx, by, bw, bh, 'EQUIPPED');
