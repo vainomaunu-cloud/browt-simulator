@@ -238,20 +238,112 @@ window.addEventListener('blur', () => {
   for (const k in keys) keys[k] = false;
   if (state === 'play' && P && !P.won) P.paused = true;
 });
-const isDown = (...c) => c.some((k) => keys[k]);
-const wasPressed = (...c) => c.some((k) => pressed[k]);
+// puhelimen näyttönapit painavat "omia näppäimiään", jotka toimivat kuin nämä näppäimet
+const TOUCH_KEY = { ArrowLeft: 'TouchLeft', ArrowRight: 'TouchRight', Space: 'TouchJump', KeyX: 'TouchPower', Escape: 'TouchPause' };
+const isDown = (...c) => c.some((k) => keys[k] || (TOUCH_KEY[k] && keys[TOUCH_KEY[k]]));
+const wasPressed = (...c) => c.some((k) => pressed[k] || (TOUCH_KEY[k] && pressed[TOUCH_KEY[k]]));
 
-const mouse = { x: -1, y: -1, down: false, clicked: false };
+const mouse = { x: -1, y: -1, down: false, clicked: false, touchUp: false };
 function toGame(e) {
   const r = canvas.getBoundingClientRect();
   mouse.x = ((e.clientX - r.left) * W) / r.width;
   mouse.y = ((e.clientY - r.top) * H) / r.height;
 }
 canvas.addEventListener('pointermove', toGame);
-canvas.addEventListener('pointerdown', (e) => { toGame(e); mouse.down = true; mouse.clicked = true; Sound.unlock(); canvas.focus(); });
-window.addEventListener('pointerup', () => { mouse.down = false; });
-canvas.addEventListener('pointerleave', () => { mouse.x = -1; mouse.y = -1; });
+canvas.addEventListener('pointerdown', (e) => { toGame(e); mouse.down = true; mouse.clicked = true; mouse.touchUp = false; Sound.unlock(); canvas.focus(); });
+window.addEventListener('pointerup', (e) => { mouse.down = false; if (e.pointerType === 'touch') mouse.touchUp = true; });
+// sormella napautus: kohta unohdetaan vasta ruudun piirron jälkeen, ettei nopea napautus huku
+canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') { mouse.x = -1; mouse.y = -1; } });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());   // pitkä painallus ei avaa valikkoa
 const mouseIn = (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h;
+
+// ---------------- Puhelimen näyttöohjaimet (parkourissa) ----------------
+// Napit näkyvät, kun peliä pelataan kosketusnäytöllä. x, y = keskikohta, r = koko.
+const TOUCH = {
+  on: !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches),
+  ptrs: new Map(),   // sormet näytöllä: pointerId -> {x, y}
+  btns: [
+    { key: 'TouchLeft', x: 116, y: 486, r: 54, icon: 'left' },
+    { key: 'TouchRight', x: 246, y: 486, r: 54, icon: 'right' },
+    { key: 'TouchJump', x: W - 104, y: 470, r: 64, icon: 'up', label: 'JUMP' },
+    { key: 'TouchPower', x: W - 250, y: 498, r: 46, icon: 'power', power: true },
+    { key: 'TouchPause', x: W - 46, y: 102, r: 26, icon: 'pause', tap: true },
+  ],
+};
+function touchActive() { return state === 'play' && P && !P.won && !P.paused; }
+function touchBtnShown(b) {
+  if (!b.power) return true;
+  const pw = SKINS[save.skin].power;
+  return !!pw && pw.kind !== 'gravity';   // cosmicin voima on aina päällä, ei nappia
+}
+function touchRefresh() {
+  const held = {};
+  if (touchActive()) {
+    for (const t of TOUCH.ptrs.values()) {
+      let best = null, bd = Infinity;
+      for (const b of TOUCH.btns) {
+        if (!touchBtnShown(b)) continue;
+        const d = Math.hypot(t.x - b.x, t.y - b.y);
+        if (d < b.r * 1.3 && d < bd) { best = b; bd = d; }
+      }
+      if (best) held[best.key] = true;
+    }
+  }
+  for (const b of TOUCH.btns) {
+    if (held[b.key] && !keys[b.key]) pressed[b.key] = true;
+    keys[b.key] = !!held[b.key];
+  }
+}
+function touchPoint(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: ((e.clientX - r.left) * W) / r.width, y: ((e.clientY - r.top) * H) / r.height };
+}
+canvas.addEventListener('pointerdown', (e) => {
+  TOUCH.on = e.pointerType === 'touch' || e.pointerType === 'pen';
+  if (!TOUCH.on) return;
+  TOUCH.ptrs.set(e.pointerId, touchPoint(e));
+  touchRefresh();
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!TOUCH.ptrs.has(e.pointerId)) return;
+  TOUCH.ptrs.set(e.pointerId, touchPoint(e));   // sormen voi liu'uttaa napilta toiselle
+  touchRefresh();
+});
+const touchEnd = (e) => { if (TOUCH.ptrs.delete(e.pointerId)) touchRefresh(); };
+window.addEventListener('pointerup', touchEnd);
+window.addEventListener('pointercancel', touchEnd);
+// pieni pikselinuoli tai -kuvake napin keskelle
+function drawTouchIcon(icon, x, y, c) {
+  ctx.fillStyle = c;
+  if (icon === 'left' || icon === 'right') {
+    const d = icon === 'left' ? -1 : 1;
+    for (let i = 0; i < 6; i++) ctx.fillRect(Math.round(x + d * (12 - i * 5) - 3), y - 3 - i * 4, 6, 6 + i * 8);
+  } else if (icon === 'up') {
+    for (let i = 0; i < 6; i++) ctx.fillRect(x - 3 - i * 4, Math.round(y - 22 + i * 5), 6 + i * 8, 6);
+    ctx.fillRect(x - 6, y + 6, 12, 10);
+  } else if (icon === 'pause') {
+    ctx.fillRect(x - 9, y - 10, 6, 20); ctx.fillRect(x + 3, y - 10, 6, 20);
+  }
+}
+function drawTouchControls() {
+  if (!TOUCH.on || !touchActive()) return;
+  const pw = SKINS[save.skin].power;
+  for (const b of TOUCH.btns) {
+    if (!touchBtnShown(b)) continue;
+    const down = !!keys[b.key];
+    ctx.globalAlpha = down ? 0.75 : 0.45;
+    ctx.fillStyle = down ? '#2f4a1a' : '#14200c';
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = down ? 1 : 0.8;
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r - 2, 0, Math.PI * 2); ctx.stroke();
+    if (b.power) {   // voiman nimi napissa (THROW / BOOM)
+      const word = pw.kind === 'blast' ? 'BOOM' : 'THROW';
+      drawText(word, b.x, b.y - 7, 2, '#fff27a', 'center');
+    } else drawTouchIcon(b.icon, b.x, b.y, '#ffffff');
+    ctx.globalAlpha = 1;
+  }
+}
 
 function toggleFullscreen() {
   try {
@@ -953,7 +1045,7 @@ function startLevel(i) {
   P = { level: currentLevel, L, p, spawn, cam: { x: 0, y: 0 }, look: 70, acc: 0, time: 0, timerOn: false, deaths: 0, paused: false,
     won: false, wonT: 0, newBest: false, msg: 'REACH THE FLAG!', msgT: 2.5, parts: [], foes: makeFoes(L), fire: [], pops: [], shots: [], blasts: [], throwT: 0 };
   P.cam.x = clamp(p.x + p.w / 2 - W / 2 + P.look, 0, Math.max(0, L.width - W));
-  P.cam.y = clamp(p.y + p.h / 2 - H * 0.55, 0, Math.max(0, L.height - H));
+  P.cam.y = clamp(p.y + p.h / 2 - H * 0.55, 0, camMaxY(L));
   setState('play');
 }
 
@@ -1147,6 +1239,8 @@ function win() {
   const f = P.L.finish;
   burst(P.parts, f.c * TILE + 40, f.r * TILE - 60, ['#ff5a5a', '#ffd21f', '#6AD73C', '#5ac8ff', '#c78bff', '#ffffff'], 70, 480, { up: 250, life: 1.8, g: 600 });
 }
+// kameran alin kohta; puhelimella vähän alempana, jotta maa jää näyttönappien yläpuolelle
+function camMaxY(L) { return Math.max(0, L.height - H) + (TOUCH.on ? 100 : 0); }
 function updateCamera(dt) {
   const p = P.p, L = P.L;
   P.look += (p.facing * 70 - P.look) * Math.min(1, dt * 2.5);
@@ -1155,7 +1249,7 @@ function updateCamera(dt) {
   P.cam.x += (tx - P.cam.x) * Math.min(1, dt * 7);
   P.cam.y += (ty - P.cam.y) * Math.min(1, dt * 5);
   P.cam.x = clamp(P.cam.x, 0, Math.max(0, L.width - W));
-  P.cam.y = clamp(P.cam.y, 0, Math.max(0, L.height - H));
+  P.cam.y = clamp(P.cam.y, 0, camMaxY(L));
 }
 
 // ======================= VIHOLLISET: GECKU JA POMBO =======================
@@ -1584,9 +1678,11 @@ function drawHUD() {
     }
   }
   drawText('DEATHS ' + P.deaths, W - 16, 16, 2, '#ffffff', 'right', '#2f4a1a');
-  drawText('ESC = PAUSE', W - 16, 38, 2, '#ffffff', 'right', '#2f4a1a');
   const pw = SKINS[save.skin].power;
-  if (pw) drawText(pw.hint, W - 16, 60, 2, '#fff27a', 'right', '#2f4a1a');   // skinin voima
+  if (!TOUCH.on) {   // puhelimella näppäinohjeiden sijaan näkyvät näyttönapit
+    drawText('ESC = PAUSE', W - 16, 38, 2, '#ffffff', 'right', '#2f4a1a');
+    if (pw) drawText(pw.hint, W - 16, 60, 2, '#fff27a', 'right', '#2f4a1a');   // skinin voima
+  } else if (pw && pw.kind === 'gravity') drawText(pw.hint, W - 16, 38, 2, '#fff27a', 'right', '#2f4a1a');
   if (P.msgT > 0 && !P.won) {
     ctx.globalAlpha = Math.min(1, P.msgT * 3);
     drawText(P.msg, W / 2, 96, 4, '#fff27a', 'center', '#5B5834');
@@ -1638,6 +1734,20 @@ function drawPlay() {
   const c0 = Math.max(0, Math.floor(cx / TILE)), c1 = Math.min(L.cols - 1, Math.floor((cx + W) / TILE));
   const r0 = Math.max(0, Math.floor(cy / TILE)), r1 = Math.min(L.rows - 1, Math.floor((cy + H) / TILE));
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) drawTile(L, c, r, c * TILE - cx, r * TILE - cy);
+  // kentän alareunan alla jatketaan maata (näkyy, kun kamera on puhelimella alempana)
+  if (cy + H > L.height) {
+    const bot = L.tiles[L.rows - 1];
+    for (let c = c0; c <= c1; c++) {
+      if (bot[c] !== '#') continue;
+      for (let y = L.height - cy; y < H; y += TILE) {
+        const x = c * TILE - cx;
+        ctx.drawImage(ART.dirt[hash(c, y) % 3], x, y);
+        ctx.fillStyle = '#5e3b1e';
+        if (bot[c - 1] !== '#') ctx.fillRect(x, y, 3, 48);
+        if (bot[c + 1] !== '#') ctx.fillRect(x + 45, y, 3, 48);
+      }
+    }
+  }
 
   for (const s of LEVELS[P.level].signs) {
     const sx = s.x * TILE - cx;
@@ -1657,6 +1767,7 @@ function drawPlay() {
   }
   ctx.globalAlpha = 1;
   drawHUD();
+  drawTouchControls();
   if (P.paused) drawPause();
   else if (P.won) drawComplete();
 }
@@ -2452,8 +2563,13 @@ function frame(now) {
     ctx.fillRect(0, 0, W, H);
     fade = Math.max(0, fade - dt * 4);
   }
+  if (TOUCH.on && window.innerHeight > window.innerWidth * 1.05) {   // puhelin pystyssä: pyydetään kääntämään
+    ctx.fillStyle = 'rgba(20,32,14,0.85)'; ctx.fillRect(0, H / 2 - 60, W, 120);
+    drawText('TURN YOUR PHONE SIDEWAYS!', W / 2, H / 2 - 18, 5, '#fff27a', 'center', '#2f4a1a');
+  }
   canvas.style.cursor = hoverAny ? 'pointer' : 'default';
   mouse.clicked = false;
+  if (mouse.touchUp && !mouse.down) { mouse.x = -1; mouse.y = -1; mouse.touchUp = false; }
   for (const k in pressed) delete pressed[k];
   requestAnimationFrame(frame);
 }
