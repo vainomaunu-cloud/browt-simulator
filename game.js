@@ -221,7 +221,7 @@ window.addEventListener('keydown', (e) => {
   Sound.unlock();
   if (!e.repeat) pressed[e.code] = true;
   keys[e.code] = true;
-  if (e.code === 'KeyM' && !e.repeat) { save.muted = !save.muted; writeSave(); }
+  if (e.code === 'KeyM' && !e.repeat) toggleMute();
   if (e.code === 'KeyF' && !e.repeat) toggleFullscreen();
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -258,6 +258,7 @@ const Sound = {
     try {
       if (!this.ac) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) this.ac = new AC(); }
       if (this.ac && this.ac.state === 'suspended') this.ac.resume();
+      if (this.ac) Music.start(this.ac);
     } catch (e) { /* ei ääntä */ }
   },
   tone(freq, dur, type, vol, slide, delay) {
@@ -302,6 +303,169 @@ const Sound = {
     }
   },
 };
+
+// ---------------- Taustamusiikki (oma rauhallinen chill-kappale, tehdään koodilla) ----------------
+// Pehmeät sointumatot + lämmin basso + sähköpiano-melodia + kevyt rytmi. Soi silmukassa.
+const Music = {
+  VOL: 0.15,         // koko musiikin äänenvoimakkuus (pidetään matalana)
+  BPM: 76,
+  ac: null, bus: null, padBus: null, echo: null, noise: null,
+  step: 0, next: 0, timer: null,
+  // 8 tahdin sointukierto (F-duuri): Fmaj7 | Am7 | Dm7 | Cadd9 | Bbmaj7 | Am7 | Gm7 | C7sus
+  CHORDS: [[53, 57, 60, 64], [52, 55, 57, 60], [53, 57, 60, 62], [52, 55, 60, 62],
+           [53, 57, 58, 62], [52, 55, 57, 60], [53, 55, 58, 62], [53, 55, 58, 60]],
+  BASS: [41, 45, 50, 48, 46, 45, 43, 48],
+  // melodia: [isku tahdissa, nuotti, kesto iskuina]
+  MELODY: [
+    [[0.5, 72, 1], [1.5, 69, 0.5], [2, 67, 1], [3, 69, 1]],
+    [[0, 64, 1.5], [2, 67, 0.5], [2.5, 69, 1.5]],
+    [[0.5, 74, 1], [1.5, 72, 0.5], [2, 69, 2]],
+    [[1, 67, 0.5], [1.5, 69, 0.5], [2, 72, 1], [3.5, 74, 0.5]],
+    [[0, 74, 1.5], [1.5, 72, 0.5], [2, 70, 1], [3, 69, 1]],
+    [[0.5, 67, 1], [1.5, 64, 0.5], [2, 67, 2]],
+    [[0, 65, 1], [1, 67, 0.5], [1.5, 70, 1], [2.5, 74, 1.5]],
+    [[0, 72, 3]],
+  ],
+  mtof: (n) => 440 * Math.pow(2, (n - 69) / 12),
+  start(ac) {
+    if (this.ac) return;
+    this.ac = ac;
+    this.bus = ac.createGain(); this.bus.gain.value = 0;
+    const warm = ac.createBiquadFilter(); warm.type = 'lowpass'; warm.frequency.value = 2600;
+    this.bus.connect(warm); warm.connect(ac.destination);
+    this.padBus = ac.createBiquadFilter(); this.padBus.type = 'lowpass'; this.padBus.frequency.value = 950;
+    this.padBus.connect(this.bus);
+    // kaiku melodialle
+    this.echo = ac.createGain(); this.echo.gain.value = 0.28;
+    const dl = ac.createDelay(2); dl.delayTime.value = (60 / this.BPM) * 0.75;
+    const fb = ac.createGain(); fb.gain.value = 0.32;
+    const dlf = ac.createBiquadFilter(); dlf.type = 'lowpass'; dlf.frequency.value = 1800;
+    this.echo.connect(dl); dl.connect(dlf); dlf.connect(fb); fb.connect(dl); dlf.connect(this.bus);
+    // kohinaa rytmiä varten
+    this.noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.next = ac.currentTime + 0.15;
+    this.apply();
+    this.timer = setInterval(() => this.tick(), 50);
+  },
+  apply() {   // mykistys päälle/pois pehmeästi
+    if (!this.bus) return;
+    const t = this.ac.currentTime;
+    this.bus.gain.cancelScheduledValues(t);
+    this.bus.gain.setValueAtTime(this.bus.gain.value, t);
+    this.bus.gain.linearRampToValueAtTime(save.muted ? 0 : this.VOL, t + (save.muted ? 0.25 : 1.5));
+  },
+  tick() {
+    const ac = this.ac;
+    if (!ac || ac.state !== 'running') return;
+    const eighth = 30 / this.BPM;
+    if (this.next < ac.currentTime) this.next = ac.currentTime + 0.05;   // välilehti oli taustalla: hypätään eteenpäin
+    while (this.next < ac.currentTime + 0.3) {
+      if (!save.muted) this.playStep(this.step, this.next);
+      this.next += eighth;
+      this.step = (this.step + 1) % 128;   // 2 kierrosta: melodia + arpeggio
+    }
+  },
+  playStep(s, t) {
+    const beat = 60 / this.BPM, bar = Math.floor(s / 8) % 8, e = s % 8, round = Math.floor(s / 64);
+    const at = t + (e % 2 ? beat * 0.08 : 0);   // pieni svengi
+    if (e === 0) for (const n of this.CHORDS[bar]) this.pad(n, t, beat * 4);
+    const root = this.BASS[bar];
+    if (e === 0) this.bass(root, at, beat * 1.4);
+    if (e === 5) this.bass(root + 7, at, beat * 0.4);
+    if (e === 6) this.bass(root, at, beat * 0.9);
+    if (e === 0 || e === 4) this.kick(at);
+    if (e % 2) this.hat(at, e === 3 || e === 7 ? 0.05 : 0.03);
+    if (round === 0) {
+      for (const [b, n, len] of this.MELODY[bar]) if (b * 2 === e) this.key(n, at, len * beat, 0.16);
+    } else if (e % 3 === 0 || e === 7) {   // toisella kierroksella hiljainen arpeggio
+      const ch = this.CHORDS[bar];
+      this.key(ch[(e + bar) % ch.length] + 12, at, beat * 0.8, 0.08);
+    }
+  },
+  env(g, t, a, peak, dur, rel) {
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + a);
+    g.gain.setTargetAtTime(peak * 0.5, t + a, dur / 2);
+    g.gain.setTargetAtTime(0.0001, t + dur, rel / 4);
+  },
+  osc(type, freq, t, end, dest, detune) {
+    const o = this.ac.createOscillator();
+    o.type = type; o.frequency.value = freq; if (detune) o.detune.value = detune;
+    o.connect(dest); o.start(t); o.stop(end);
+    return o;
+  },
+  pad(n, t, dur) {
+    const g = this.ac.createGain(); g.connect(this.padBus);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.045, t + 0.9);
+    g.gain.setValueAtTime(0.045, t + dur - 0.2);
+    g.gain.linearRampToValueAtTime(0.0001, t + dur + 1.0);
+    for (const dt of [-7, 7]) this.osc('triangle', this.mtof(n), t, t + dur + 1.1, g, dt);
+  },
+  bass(n, t, dur) {
+    const g = this.ac.createGain(); g.connect(this.bus);
+    this.env(g, t, 0.02, 0.32, dur, 0.15);
+    this.osc('sine', this.mtof(n), t, t + dur + 0.4, g);
+    const g2 = this.ac.createGain(); g2.gain.value = 0.25; g2.connect(g);
+    this.osc('triangle', this.mtof(n), t, t + dur + 0.4, g2);
+  },
+  key(n, t, dur, vol) {   // pehmeä sähköpiano
+    const g = this.ac.createGain(); g.connect(this.bus); g.connect(this.echo);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.01);
+    g.gain.setTargetAtTime(vol * 0.25, t + 0.01, 0.35);
+    g.gain.setTargetAtTime(0.0001, t + dur, 0.12);
+    this.osc('sine', this.mtof(n), t, t + dur + 0.8, g);
+    const g2 = this.ac.createGain(); g2.connect(g);
+    g2.gain.setValueAtTime(0.3, t); g2.gain.setTargetAtTime(0.0001, t, 0.08);   // kilahdus alussa
+    this.osc('sine', this.mtof(n) * 2, t, t + 0.5, g2);
+  },
+  kick(t) {
+    const g = this.ac.createGain(); g.connect(this.bus);
+    g.gain.setValueAtTime(0.28, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    const o = this.osc('sine', 100, t, t + 0.3, g);
+    o.frequency.setValueAtTime(100, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.15);
+  },
+  hat(t, vol) {
+    const src = this.ac.createBufferSource(); src.buffer = this.noise;
+    const f = this.ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 6500;
+    const g = this.ac.createGain();
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    src.connect(f); f.connect(g); g.connect(this.bus);
+    src.start(t, Math.random() * 0.8); src.stop(t + 0.08);
+  },
+};
+
+function toggleMute() {
+  save.muted = !save.muted; writeSave();
+  Music.apply();
+  if (!save.muted) Sound.click();
+}
+
+// kaiutinnappi vasemmassa alakulmassa (näkyy kaikissa näkymissä)
+const MUTE_BTN = { x: 10, y: H - 46, w: 36, h: 36 };
+function muteButtonClick() {
+  const b = MUTE_BTN;
+  if (state !== 'loading' && mouse.clicked && mouseIn(b.x, b.y, b.w, b.h)) { mouse.clicked = false; toggleMute(); }
+}
+function drawMuteButton() {
+  if (state === 'loading') return;
+  const b = MUTE_BTN, hov = mouseIn(b.x, b.y, b.w, b.h);
+  if (hov) hoverAny = true;
+  ctx.fillStyle = hov ? 'rgba(30,50,20,0.75)' : 'rgba(30,50,20,0.5)'; ctx.fillRect(b.x, b.y, b.w, b.h);
+  const x = b.x + 6, y = b.y + 10;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x, y + 5, 5, 6); ctx.fillRect(x + 5, y + 3, 2, 10); ctx.fillRect(x + 7, y + 1, 2, 14); ctx.fillRect(x + 9, y - 1, 2, 18);
+  if (save.muted) {
+    ctx.fillStyle = '#ff6a5a';
+    for (let i = 0; i < 4; i++) { ctx.fillRect(x + 14 + i * 3, y + 3 + i * 3, 3, 3); ctx.fillRect(x + 23 - i * 3, y + 3 + i * 3, 3, 3); }
+  } else {
+    ctx.fillRect(x + 14, y + 5, 2, 6);
+    ctx.fillRect(x + 18, y + 2, 2, 12); ctx.fillRect(x + 16, y + 1, 2, 2); ctx.fillRect(x + 16, y + 13, 2, 2);
+  }
+}
 
 // ---------------- Pikselifontti 5x7 ----------------
 const FONT = {
@@ -2160,6 +2324,7 @@ function frame(now) {
   shownCoins += (save.coins - shownCoins) * Math.min(1, dt * 6);
   if (Math.abs(save.coins - shownCoins) < 0.5) shownCoins = save.coins;
 
+  muteButtonClick();
   if (state === 'lobby') updateLobby(dt);
   else if (state === 'levels') updateLevels(dt);
   else if (state === 'play') updatePlay(dt);
@@ -2177,6 +2342,7 @@ function frame(now) {
 
   updateParticles(uiParticles, dt);
   drawParticles(uiParticles, 0, 0);
+  drawMuteButton();
   if (fade > 0) {
     ctx.fillStyle = 'rgba(20,32,14,' + fade.toFixed(3) + ')';
     ctx.fillRect(0, 0, W, H);
