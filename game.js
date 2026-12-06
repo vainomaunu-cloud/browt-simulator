@@ -198,6 +198,7 @@ const IMAGE_FILES = {
   litwickFront: 'litwick browt front.png', litwickSide: 'litwick browt side.png', litwickBack: 'litwick browt back.png',
   // kahvila: kuva 1 vasemmalle (myyjä ja tiski), kuva 2 oikealle (nojatuoli)
   cafe1: ['restaraunt 1.png', 'restaurant 1.png'], cafe2: ['restARAUNT 2.png', 'restaraunt 2.png', 'restaurant 2.png'],
+  couch: 'couch.png', lamp: 'lamp.png',   // kahvilan sohva ja kattolamppu
 };
 const OPTIONAL_IMAGES = ['christmasFront', 'christmasSide', 'christmasBack'];
 const IMG = {};
@@ -2013,6 +2014,13 @@ const CAFE_FLOOR = CAFE_IMG.y + 38 * CAFE_IMG.s;       // kuvien lattia alkaa ri
 const CAFE_FEET = 476, CAFE_S = 3;                     // browtien jalat ja koko (3 = 144 px)
 const BARISTA = { x: 92, y: 86, w: 170, h: 220 };      // myyjä kuvassa 1 (klikkaa = menu)
 const ORDER_BTN = { x: 24, y: 508, w: 230, h: 56 };
+// sohva (couch.png 7x isompana): näkyvä osa x 330..575
+const COUCH = { x: 281, bottom: 452, s: 7 };
+const COUCH_BOX = { x: 330, y: 291, w: 245, h: 161 };
+// istumapaikat: x = istujan vasen reuna, feet = jalkojen korkeus; 0 ja 1 = sohva, 2 = nojatuoli (kuva 2)
+const SEATS = [{ x: 331, feet: 389 }, { x: 429, feet: 389 }, { x: 770, feet: 330 }];
+const CHAIR_BOX = { x: 752, y: 96, w: 180, h: 300 };   // nojatuoli: klikkaa = istu
+const LAMP = { cx: 712, y: 16, s: 4 };                  // lamp.png roikkuu nojatuolin vieressä (klikkaa = päälle/pois)
 const DRINKS = [
   { id: 'cola', name: 'BROWT COLA', price: 10, key: 'Digit1', say: 'BURP!' },
   { id: 'coffee', name: 'COFFEE', price: 5, key: 'Digit2', say: 'SO MUCH ENERGY!' },
@@ -2028,8 +2036,8 @@ const DRINK_ART = {
     '..s..s....', '.s..s..gg.', '..s..s.gg.', '......t...', 'kkkkkkt...', 'kaaaaak...', 'kwwwwwkkk.', 'kwwwwwk.k.', 'kwwwwwkkk.', '.kwwwk....', 'kkkkkkkk..', '..........'] },
 };
 const CAFE_TALK = ['HI!', 'I LOVE COFFEE!', 'BROWT COLA IS THE BEST!', 'TEA TIME!', 'NICE CAFE!', ':)', 'ZZZ...', 'PARKOUR IS HARD!', 'WANT A DRINK?', 'MMM...'];
-const cafeUI = { menu: false, msg: '', msgT: 0, msgColor: '#5B5834', parts: [], npcs: [],
-  me: { x: 420, y: 0, vy: 0, facing: 1, target: null, walkT: 0, bubble: 0, word: '', drink: null, drinkT: 0, fx: null, fxT: 0 },
+const cafeUI = { menu: false, msg: '', msgT: 0, msgColor: '#5B5834', parts: [], npcs: [], lampOn: true,
+  me: { x: 420, y: 0, vy: 0, facing: 1, target: null, walkT: 0, bubble: 0, word: '', drink: null, drinkT: 0, fx: null, fxT: 0, seat: null, sitting: false },
   barista: { bubble: 0, word: '' } };
 
 // juoman piirto: x, y = juoman alareunan keskikohta, s = pikselin koko
@@ -2053,14 +2061,14 @@ function drawSpeech(cx, by, word) {   // puhekupla: cx = keskikohta, by = kuplan
 
 function resetCafe() {
   cafeUI.menu = false; cafeUI.msg = ''; cafeUI.msgT = 0; cafeUI.parts.length = 0;
-  Object.assign(cafeUI.me, { x: 420, y: 0, vy: 0, facing: 1, target: null, bubble: 0, drink: null, drinkT: 0, fx: null, fxT: 0 });
+  Object.assign(cafeUI.me, { x: 560, y: 0, vy: 0, facing: 1, target: null, bubble: 0, drink: null, drinkT: 0, fx: null, fxT: 0, seat: null, sitting: false });
   cafeSay(cafeUI.barista, 'WELCOME!', 2.5);
   // muut browtit (ei omaa skiniä): enintään 4 satunnaista
   const others = SKIN_ORDER.filter((id) => id !== save.skin).sort(() => Math.random() - 0.5).slice(0, 4);
   const spots = [140, 640, 800, 300];
   cafeUI.npcs = others.map((id, i) => ({
     id, x: spots[i], y: 0, vy: 0, lane: [0, 2, 1, 3][i] * 5, facing: i % 2 ? -1 : 1, target: null, wait: 1 + Math.random() * 3,
-    walkT: 0, bubble: 0, word: '', talkCd: 2 + Math.random() * 4,
+    walkT: 0, bubble: 0, word: '', talkCd: 2 + Math.random() * 4, seat: null, sitting: false,
     drink: Math.random() < 0.6 ? DRINKS[(Math.random() * DRINKS.length) | 0].id : null,   // osalla on juoma kädessä
   }));
 }
@@ -2081,6 +2089,9 @@ function buyDrink(d) {
   cafeMsg('YOU BOUGHT ' + d.name + '!', '#3f7a2a');
 }
 function cafeHop(o) { if (o.y >= 0) o.vy = -330; }
+// onko sohvan paikka i vapaa (kukaan muu ei istu tai ole menossa siihen)
+function seatFree(i, who) { return ![cafeUI.me, ...cafeUI.npcs].some((o) => o !== who && o.seat === i); }
+function standUp(o) { o.sitting = false; o.seat = null; }
 
 function updateCafe(dt) {
   const me = cafeUI.me;
@@ -2094,14 +2105,17 @@ function updateCafe(dt) {
   }
   if (wasPressed('Escape')) { setState('lobby'); return; }
   if (wasPressed('Enter')) { cafeUI.menu = true; Sound.click(); }
-  if (wasPressed('Space', 'ArrowUp', 'KeyW')) cafeHop(me);
+  if (wasPressed('Space', 'ArrowUp', 'KeyW')) { if (me.sitting) standUp(me); cafeHop(me); }
 
-  // oma browt kävelee (kahvin jälkeen tuplanopeudella)
+  // oma browt kävelee (kahvin jälkeen tuplanopeudella); sohvalle pääsee klikkaamalla sohvaa
   const speed = me.fx === 'coffee' ? 420 : 210;
   let dir = (isDown('ArrowRight', 'KeyD') ? 1 : 0) - (isDown('ArrowLeft', 'KeyA') ? 1 : 0);
-  if (dir) me.target = null;
+  if (dir) { me.target = null; if (me.seat !== null) standUp(me); }
   else if (me.target !== null) {
-    if (Math.abs(me.target - me.x) < 6) me.target = null; else dir = Math.sign(me.target - me.x);
+    if (Math.abs(me.target - me.x) < 6) {
+      me.target = null;
+      if (me.seat !== null) { me.x = SEATS[me.seat].x; me.sitting = true; }   // istahtaa paikalleen
+    } else dir = Math.sign(me.target - me.x);
   }
   if (dir) { me.x += dir * speed * dt; me.facing = dir; me.walkT += dt; } else me.walkT = 0;
   me.x = clamp(me.x, 20, W - 20 - TILE * CAFE_S);
@@ -2137,12 +2151,24 @@ function updateCafe(dt) {
     if (n.y > 0) { n.y = 0; n.vy = 0; }
     n.bubble = Math.max(0, n.bubble - dt);
     n.talkCd -= dt;
-    if (n.target === null) {
+    if (n.sitting) {   // istuu sohvalla hetken
       n.wait -= dt; n.walkT = 0;
-      if (n.wait <= 0) n.target = 30 + Math.random() * (W - 60 - TILE * CAFE_S);
+      if (n.wait <= 0) { standUp(n); n.wait = 0.5; }
+    } else if (n.target === null) {
+      n.wait -= dt; n.walkT = 0;
+      if (n.wait <= 0) {
+        n.seat = null;
+        const free = SEATS.map((_, i) => i).filter((i) => seatFree(i, n));
+        if (free.length && Math.random() < 0.35) { n.seat = free[(Math.random() * free.length) | 0]; n.target = SEATS[n.seat].x; }
+        else n.target = 30 + Math.random() * (W - 60 - TILE * CAFE_S);
+      }
     } else {
       const d = n.target - n.x;
-      if (Math.abs(d) < 4) { n.target = null; n.wait = 2 + Math.random() * 4; }
+      if (Math.abs(d) < 4) {
+        n.x = n.target; n.target = null;
+        if (n.seat !== null && seatFree(n.seat, n)) { n.sitting = true; n.wait = 5 + Math.random() * 5; }
+        else { n.seat = null; n.wait = 2 + Math.random() * 4; }
+      }
       else { n.facing = Math.sign(d); n.x += n.facing * 70 * dt; n.walkT += dt; }
     }
     if (n.talkCd <= 0) {
@@ -2155,13 +2181,13 @@ function updateCafe(dt) {
 
 // yksi browt kahvilassa (oma tai vieras)
 function drawCafeBrowt(id, o, lane, jitter) {
-  const s = CAFE_S, size = TILE * s, feet = CAFE_FEET + lane;
+  const s = CAFE_S, size = TILE * s, feet = o.sitting ? SEATS[o.seat].feet : CAFE_FEET + lane;
   const walking = o.walkT > 0 && o.y >= 0;
   const view = walking || o.y < 0 ? 'side' : 'front';
   const bob = walking ? -Math.round(Math.abs(Math.sin(o.walkT * 12)) * 5) : 0;
   const x = Math.round(o.x + jitter), y = feet - size + Math.round(o.y) + bob + SKINS[id].drop[view] * s;
   const sw = Math.max(40, 96 + Math.round(o.y / 3));
-  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(Math.round(o.x + size / 2 - sw / 2), feet - 4, sw, 8);
+  if (!o.sitting) { ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(Math.round(o.x + size / 2 - sw / 2), feet - 4, sw, 8); }
   drawSprite(skinImg(id, view), x, y, s, view === 'side' && o.facing < 0);
   return { x, y, size };
 }
@@ -2174,6 +2200,11 @@ function drawCafe() {
   if (imgOk(IMG.cafe1)) ctx.drawImage(IMG.cafe1, C.x, C.y, size, size);
   if (imgOk(IMG.cafe2)) ctx.drawImage(IMG.cafe2, C.x + size, C.y, size, size);
   ctx.fillStyle = '#2a1f14'; ctx.fillRect(0, C.y + size, W, 3);   // lattian etureuna
+  drawCafeLamp();
+  // sohva: klikkaa = oma browt menee istumaan
+  if (imgOk(IMG.couch)) ctx.drawImage(IMG.couch, COUCH.x, COUCH.bottom - 41 * COUCH.s, 48 * COUCH.s, 48 * COUCH.s);
+  seatButton(COUCH_BOX, [0, 1]);   // sohva
+  seatButton(CHAIR_BOX, [2]);      // nojatuoli
 
   // myyjä: klikkaa = juomalista
   const bh = !cafeUI.menu && mouseIn(BARISTA.x, BARISTA.y, BARISTA.w, BARISTA.h);
@@ -2184,7 +2215,9 @@ function drawCafe() {
   }
 
   // browtit syvyysjärjestyksessä (takana olevat ensin)
-  const list = cafeUI.npcs.map((n) => ({ id: n.id, o: n, lane: n.lane, npc: true })).concat([{ id: save.skin, o: me, lane: 8, npc: false }]);
+  // sohvalla istujat piirretään ensin (lane -1), seisojat niiden eteen
+  const list = cafeUI.npcs.map((n) => ({ id: n.id, o: n, lane: n.sitting ? -1 : n.lane, npc: true }))
+    .concat([{ id: save.skin, o: me, lane: me.sitting ? -1 : 8, npc: false }]);
   list.sort((a, b) => a.lane - b.lane);
   for (const e of list) {
     const jitter = !e.npc && me.fx === 'coffee' ? Math.round((Math.random() - 0.5) * 6) : 0;
@@ -2209,6 +2242,7 @@ function drawCafe() {
   // lattian napautus = oma browt kävelee siihen
   if (!cafeUI.menu && mouse.clicked && mouse.y > CAFE_FLOOR - 40 && mouse.y < ORDER_BTN.y - 4) {
     mouse.clicked = false; me.target = mouse.x - (TILE * CAFE_S) / 2;
+    if (me.seat !== null) standUp(me);
   }
 
   // yläpalkki ja alapalkki
@@ -2222,6 +2256,39 @@ function drawCafe() {
   if (cafeUI.msgT > 0) drawMsgBox(cafeUI.msg, 528, cafeUI.msgColor);
   else drawText(TOUCH.on ? 'TAP THE FLOOR TO WALK - TAP A BROWT TO SAY HI' : 'ARROWS = WALK   CLICK A BROWT = SAY HI   ENTER = DRINKS', 640, 530, 2, '#ffe3a8', 'center', '#000000');
   if (cafeUI.menu) drawDrinkMenu();
+}
+// sohvan tai tuolin klikkaus: oma browt kävelee lähimmälle vapaalle paikalle ja istuu
+function seatButton(b, seats) {
+  const me = cafeUI.me;
+  if (cafeUI.menu || !mouseIn(b.x, b.y, b.w, b.h)) return;
+  hoverAny = true;
+  outline(b.x - 4, b.y - 4, b.w + 8, b.h + 8, 3, 'rgba(255,255,255,0.7)');
+  if (!mouse.clicked) return;
+  const free = seats.filter((i) => seatFree(i, me) && i !== me.seat);
+  if (!free.length) { if (!seats.includes(me.seat)) cafeSay(me, 'NO ROOM!', 1.2); mouse.clicked = false; return; }
+  mouse.clicked = false;
+  if (me.sitting) standUp(me);
+  const i = free.sort((a, c) => Math.abs(SEATS[a].x - me.x) - Math.abs(SEATS[c].x - me.x))[0];
+  me.seat = i; me.target = SEATS[i].x;
+}
+// kattolamppu (lamp.png): päällä keltainen valo hehkuu, pois päältä näkyy vain lamppu
+function drawCafeLamp() {
+  const L = LAMP, s = L.s, x0 = Math.round(L.cx - 24.5 * s), img = IMG.lamp, on = cafeUI.lampOn;
+  if (on) {
+    const gy = L.y + 16 * s, r = 150 + Math.sin(time * 7) * 4;
+    const g = ctx.createRadialGradient(L.cx, gy, 4, L.cx, gy, r);
+    g.addColorStop(0, 'rgba(255,238,0,0.3)'); g.addColorStop(1, 'rgba(255,238,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(L.cx - r, gy - r, r * 2, r * 2);
+  }
+  if (imgOk(img)) {
+    if (on) ctx.drawImage(img, x0, L.y, 48 * s, 48 * s);
+    else ctx.drawImage(img, 0, 0, 48, 15, x0, L.y, 48 * s, 15 * s);   // ilman valonsäteitä (rivit 15-19)
+  }
+  const bx = L.cx - 32, bw = 64, by = L.y, bh = 20 * s;
+  if (!cafeUI.menu && mouseIn(bx, by, bw, bh)) {
+    hoverAny = true;
+    if (mouse.clicked) { mouse.clicked = false; cafeUI.lampOn = !on; Sound.click(); }
+  }
 }
 function drawDrinkMenu() {
   ctx.fillStyle = 'rgba(10,6,2,0.6)'; ctx.fillRect(0, 0, W, H);
