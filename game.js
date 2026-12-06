@@ -196,6 +196,8 @@ const IMAGE_FILES = {
   christmasBack: ['christmas browt back.png', 'christams browt back.png', 'chistmas browt back.png'],
   exoticFront: ['exotic browt front.png', 'exotic browt.png'], exoticSide: 'exotic browt side.png', exoticBack: 'exotic browt back.png',
   litwickFront: 'litwick browt front.png', litwickSide: 'litwick browt side.png', litwickBack: 'litwick browt back.png',
+  // kahvila: kuva 1 vasemmalle (myyjä ja tiski), kuva 2 oikealle (nojatuoli)
+  cafe1: ['restaraunt 1.png', 'restaurant 1.png'], cafe2: ['restARAUNT 2.png', 'restaraunt 2.png', 'restaurant 2.png'],
 };
 const OPTIONAL_IMAGES = ['christmasFront', 'christmasSide', 'christmasBack'];
 const IMG = {};
@@ -400,6 +402,8 @@ const Sound = {
   throwSnow() { this.tone(900, 0.08, 'triangle', 0.05, 400); },                                    // lumipallo lentää
   boom() { this.tone(170, 0.4, 'sawtooth', 0.1, 40); this.tone(90, 0.45, 'square', 0.08, 30, 0.03); this.tone(1400, 0.07, 'square', 0.03, 300); }, // exotic räjähtää
   ghost() { this.tone(420, 0.18, 'sine', 0.07, 900); this.tone(640, 0.14, 'triangle', 0.03, 1200, 0.05); },   // aaveliekki
+  slurp() { this.tone(300, 0.12, 'triangle', 0.05, 500); this.tone(350, 0.12, 'triangle', 0.05, 600, 0.15); this.tone(400, 0.16, 'triangle', 0.05, 700, 0.3); },   // juoma
+  burp() { this.tone(140, 0.35, 'sawtooth', 0.08, 70); },   // browt kola
   oink() { this.tone(300, 0.09, 'square', 0.05, 200); this.tone(260, 0.12, 'square', 0.05, 150, 0.1); }, // possu röhkäisee
   door() {   // kalenterin luukku narahtaa auki ja kolikko kilahtaa
     this.tone(150, 0.12, 'square', 0.04, 240);
@@ -1013,6 +1017,7 @@ function setState(s) {
   state = s; fade = 1; mouse.clicked = false;
   if (s === 'shop') { shopUI.msg = ''; shopUI.msgT = 0; }
   if (s === 'calendar') resetCalendarUI();
+  if (s === 'cafe') resetCafe();
 }
 
 // ======================= KENTTÄ =======================
@@ -1972,6 +1977,10 @@ function drawLobby() {
     if (mouse.clicked) { mouse.clicked = false; Sound.click(); setState('shop'); return; }
   }
 
+  // kahvilan kyltti kaupan yläpuolella
+  drawCafeSign();
+  if (state !== 'lobby') return;
+
   // oma browt seisoo lobbyssä
   const b = lobbyBrowt;
   const sw = Math.max(30, 64 + Math.round(b.y / 4));
@@ -1992,6 +2001,264 @@ function drawLobby() {
   if (xmas) {
     drawSnow(0, 0, W, GROUND_Y, 260, 34);   // lumisade (iso numero = enemmän lunta)
     drawLightString(0, W, 2);              // jouluvalot ylhäällä
+  }
+}
+
+// ======================= KAHVILA =======================
+// Kuvat restaraunt 1 ja restaraunt 2 vierekkäin (10x isompina). Myyjä-browt myy juomia,
+// ja muut browtit hengailevat lattialla. Oma browt kävelee nuolilla tai napauttamalla lattiaa.
+const CAFE_SIGN = { x: 734, y: 112, w: 220, h: 84 };   // kyltti lobbyssä
+const CAFE_IMG = { x: 32, y: 16, s: 10 };              // kuvat: x 32..512 ja 512..992
+const CAFE_FLOOR = CAFE_IMG.y + 38 * CAFE_IMG.s;       // kuvien lattia alkaa riviltä 38
+const CAFE_FEET = 476, CAFE_S = 3;                     // browtien jalat ja koko (3 = 144 px)
+const BARISTA = { x: 92, y: 86, w: 170, h: 220 };      // myyjä kuvassa 1 (klikkaa = menu)
+const ORDER_BTN = { x: 24, y: 508, w: 230, h: 56 };
+const DRINKS = [
+  { id: 'cola', name: 'BROWT COLA', price: 10, key: 'Digit1', say: 'BURP!' },
+  { id: 'coffee', name: 'COFFEE', price: 5, key: 'Digit2', say: 'SO MUCH ENERGY!' },
+  { id: 'tea', name: 'TEA', price: 5, key: 'Digit3', say: 'AHH... SO CALM.' },
+];
+// juomat pikseleinä: kirjain = väri, piste = tyhjä (s = höyry)
+const DRINK_ART = {
+  cola: { pal: { r: '#d8342a', g: '#8a5a3a', c: '#3b1a0c', w: '#ffffff' }, rows: [
+    '...rr...', '...gg...', '...gg...', '..gccg..', '.gccccg.', '.gccccg.', '.rrrrrr.', '.rrwwrr.', '.rrrrrr.', '.gccccg.', '.gccccg.', '..gggg..'] },
+  coffee: { pal: { s: '#ffffff', k: '#5a5a5a', c: '#4a2a14', m: '#a0a0a0' }, rows: [
+    '..s..s....', '.s..s.....', '..s..s....', '..........', 'kccccck...', 'kmmmmmkkk.', 'kmmmmmk.k.', 'kmmmmmk.k.', 'kmmmmmkkk.', 'kmmmmmk...', 'kmmmmmk...', '.kkkkk....'] },
+  tea: { pal: { s: '#ffffff', k: '#8a7a6a', a: '#c8862a', w: '#f4efe2', g: '#6AD73C', t: '#d8d0c0' }, rows: [
+    '..s..s....', '.s..s..gg.', '..s..s.gg.', '......t...', 'kkkkkkt...', 'kaaaaak...', 'kwwwwwkkk.', 'kwwwwwk.k.', 'kwwwwwkkk.', '.kwwwk....', 'kkkkkkkk..', '..........'] },
+};
+const CAFE_TALK = ['HI!', 'I LOVE COFFEE!', 'BROWT COLA IS THE BEST!', 'TEA TIME!', 'NICE CAFE!', ':)', 'ZZZ...', 'PARKOUR IS HARD!', 'WANT A DRINK?', 'MMM...'];
+const cafeUI = { menu: false, msg: '', msgT: 0, msgColor: '#5B5834', parts: [], npcs: [],
+  me: { x: 420, y: 0, vy: 0, facing: 1, target: null, walkT: 0, bubble: 0, word: '', drink: null, drinkT: 0, fx: null, fxT: 0 },
+  barista: { bubble: 0, word: '' } };
+
+// juoman piirto: x, y = juoman alareunan keskikohta, s = pikselin koko
+function drawDrink(id, x, y, s) {
+  const a = DRINK_ART[id], h = a.rows.length, w = a.rows[0].length, steam = Math.floor(time * 3) % 2;
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    const ch = a.rows[r][c];
+    if (ch === '.') continue;
+    if (ch === 's') { ctx.globalAlpha = 0.55; ctx.fillStyle = a.pal.s; ctx.fillRect(Math.round(x + (c - w / 2) * s), Math.round(y + (r - h - steam) * s), s, s); ctx.globalAlpha = 1; continue; }
+    ctx.fillStyle = a.pal[ch];
+    ctx.fillRect(Math.round(x + (c - w / 2) * s), Math.round(y + (r - h) * s), s, s);
+  }
+}
+function cafeSay(o, word, t) { o.word = word; o.bubble = t || 2.2; }
+function drawSpeech(cx, by, word) {   // puhekupla: cx = keskikohta, by = kuplan yläreuna
+  const tw = textWidth(word, 2), bx = Math.round(Math.min(W - tw - 26, Math.max(4, cx - tw / 2 - 10)));
+  ctx.fillStyle = '#5B5834'; ctx.fillRect(bx - 2, by - 2, tw + 24, 30);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(bx, by, tw + 20, 26); ctx.fillRect(Math.round(cx) - 4, by + 26, 8, 6);
+  drawText(word, bx + 10 + tw / 2, by + 6, 2, '#5B5834', 'center');
+}
+
+function resetCafe() {
+  cafeUI.menu = false; cafeUI.msg = ''; cafeUI.msgT = 0; cafeUI.parts.length = 0;
+  Object.assign(cafeUI.me, { x: 420, y: 0, vy: 0, facing: 1, target: null, bubble: 0, drink: null, drinkT: 0, fx: null, fxT: 0 });
+  cafeSay(cafeUI.barista, 'WELCOME!', 2.5);
+  // muut browtit (ei omaa skiniä): enintään 4 satunnaista
+  const others = SKIN_ORDER.filter((id) => id !== save.skin).sort(() => Math.random() - 0.5).slice(0, 4);
+  const spots = [140, 640, 800, 300];
+  cafeUI.npcs = others.map((id, i) => ({
+    id, x: spots[i], y: 0, vy: 0, lane: [0, 2, 1, 3][i] * 5, facing: i % 2 ? -1 : 1, target: null, wait: 1 + Math.random() * 3,
+    walkT: 0, bubble: 0, word: '', talkCd: 2 + Math.random() * 4,
+    drink: Math.random() < 0.6 ? DRINKS[(Math.random() * DRINKS.length) | 0].id : null,   // osalla on juoma kädessä
+  }));
+}
+function cafeMsg(m, color) { cafeUI.msg = m; cafeUI.msgT = 3; cafeUI.msgColor = color || '#5B5834'; }
+function buyDrink(d) {
+  const me = cafeUI.me;
+  if (me.drink) { Sound.error(); cafeMsg('FINISH YOUR DRINK FIRST!', '#b8302a'); return; }
+  if (save.coins < d.price) {
+    Sound.error(); cafeMsg('YOU NEED ' + (d.price - save.coins) + ' MORE COINS! PLAY PARKOUR.', '#b8302a');
+    cafeSay(cafeUI.barista, 'SORRY, NO COINS?', 2);
+    return;
+  }
+  save.coins -= d.price; writeSave();
+  Sound.buy();
+  cafeUI.menu = false;
+  me.drink = d.id; me.drinkT = 0; me.fx = null; me.target = null;
+  cafeSay(cafeUI.barista, 'HERE YOU GO!', 2);
+  cafeMsg('YOU BOUGHT ' + d.name + '!', '#3f7a2a');
+}
+function cafeHop(o) { if (o.y >= 0) o.vy = -330; }
+
+function updateCafe(dt) {
+  const me = cafeUI.me;
+  cafeUI.msgT = Math.max(0, cafeUI.msgT - dt);
+  cafeUI.barista.bubble = Math.max(0, cafeUI.barista.bubble - dt);
+  updateParticles(cafeUI.parts, dt);
+  if (cafeUI.menu) {   // juomalista auki
+    if (wasPressed('Escape')) { cafeUI.menu = false; return; }
+    for (const d of DRINKS) if (wasPressed(d.key, 'Numpad' + d.key.slice(-1))) { buyDrink(d); break; }
+    return;
+  }
+  if (wasPressed('Escape')) { setState('lobby'); return; }
+  if (wasPressed('Enter')) { cafeUI.menu = true; Sound.click(); }
+  if (wasPressed('Space', 'ArrowUp', 'KeyW')) cafeHop(me);
+
+  // oma browt kävelee (kahvin jälkeen tuplanopeudella)
+  const speed = me.fx === 'coffee' ? 420 : 210;
+  let dir = (isDown('ArrowRight', 'KeyD') ? 1 : 0) - (isDown('ArrowLeft', 'KeyA') ? 1 : 0);
+  if (dir) me.target = null;
+  else if (me.target !== null) {
+    if (Math.abs(me.target - me.x) < 6) me.target = null; else dir = Math.sign(me.target - me.x);
+  }
+  if (dir) { me.x += dir * speed * dt; me.facing = dir; me.walkT += dt; } else me.walkT = 0;
+  me.x = clamp(me.x, 20, W - 20 - TILE * CAFE_S);
+  me.vy += 1400 * dt; me.y += me.vy * dt;
+  if (me.y > 0) { me.y = 0; me.vy = 0; }
+  me.bubble = Math.max(0, me.bubble - dt);
+
+  // juominen: 2.5 s siemailua, sitten juoman oma vaikutus
+  const mx = me.x + (TILE * CAFE_S) / 2, my = CAFE_FEET + 12 - 100;
+  if (me.drink) {
+    const was = me.drinkT;
+    me.drinkT += dt;
+    if (Math.floor(was / 0.8) !== Math.floor(me.drinkT / 0.8)) Sound.slurp();
+    if (me.drinkT > 2.5) {
+      const d = DRINKS.find((q) => q.id === me.drink);
+      me.fx = me.drink; me.fxT = 4; me.drink = null;
+      cafeSay(me, d.say, 2.5);
+      if (me.fx === 'cola') { Sound.burp(); cafeHop(me); burst(cafeUI.parts, mx, my, ['#ffffff', '#d8ecff', '#8a5a3a'], 30, 200, { up: 200, life: 1, g: -150 }); }
+      else if (me.fx === 'coffee') { Sound.coin(); burst(cafeUI.parts, mx, my, ['#fff27a', '#ffd21f', '#ffffff'], 30, 260, { up: 120, life: 0.8, g: 200 }); }
+      else { Sound.checkpoint(); }
+    }
+  }
+  if (me.fx) {
+    me.fxT -= dt;
+    if (me.fx === 'tea' && Math.random() < dt * 8) burst(cafeUI.parts, mx + (Math.random() - 0.5) * 60, my, ['#ff8fb8', '#ffb3cf', '#ffffff'], 1, 30, { up: 60, life: 1.2, g: -40 });
+    if (me.fx === 'cola' && Math.random() < dt * 10) burst(cafeUI.parts, mx + (Math.random() - 0.5) * 40, my, ['#ffffff', '#d8ecff'], 1, 20, { up: 90, life: 0.8, g: -60 });
+    if (me.fxT <= 0) me.fx = null;
+  }
+
+  // muut browtit: kävelevät, pysähtyvät, juttelevat ja tervehtivät omaa browtia
+  for (const n of cafeUI.npcs) {
+    n.vy += 1400 * dt; n.y += n.vy * dt;
+    if (n.y > 0) { n.y = 0; n.vy = 0; }
+    n.bubble = Math.max(0, n.bubble - dt);
+    n.talkCd -= dt;
+    if (n.target === null) {
+      n.wait -= dt; n.walkT = 0;
+      if (n.wait <= 0) n.target = 30 + Math.random() * (W - 60 - TILE * CAFE_S);
+    } else {
+      const d = n.target - n.x;
+      if (Math.abs(d) < 4) { n.target = null; n.wait = 2 + Math.random() * 4; }
+      else { n.facing = Math.sign(d); n.x += n.facing * 70 * dt; n.walkT += dt; }
+    }
+    if (n.talkCd <= 0) {
+      n.talkCd = 5 + Math.random() * 6;
+      if (Math.abs(n.x - me.x) < 170) { cafeSay(n, 'HI ' + SKINS[save.skin].short + '!'); n.target = null; n.wait = 2; n.facing = Math.sign(me.x - n.x) || 1; }
+      else if (Math.random() < 0.6) cafeSay(n, CAFE_TALK[(Math.random() * CAFE_TALK.length) | 0]);
+    }
+  }
+}
+
+// yksi browt kahvilassa (oma tai vieras)
+function drawCafeBrowt(id, o, lane, jitter) {
+  const s = CAFE_S, size = TILE * s, feet = CAFE_FEET + lane;
+  const walking = o.walkT > 0 && o.y >= 0;
+  const view = walking || o.y < 0 ? 'side' : 'front';
+  const bob = walking ? -Math.round(Math.abs(Math.sin(o.walkT * 12)) * 5) : 0;
+  const x = Math.round(o.x + jitter), y = feet - size + Math.round(o.y) + bob + SKINS[id].drop[view] * s;
+  const sw = Math.max(40, 96 + Math.round(o.y / 3));
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(Math.round(o.x + size / 2 - sw / 2), feet - 4, sw, 8);
+  drawSprite(skinImg(id, view), x, y, s, view === 'side' && o.facing < 0);
+  return { x, y, size };
+}
+function drawCafe() {
+  const me = cafeUI.me;
+  // seinä ja lattia kuvien ympärille samoilla väreillä
+  ctx.fillStyle = '#402F1D'; ctx.fillRect(0, 0, W, CAFE_FLOOR);
+  ctx.fillStyle = '#21180F'; ctx.fillRect(0, CAFE_FLOOR, W, H - CAFE_FLOOR);
+  const C = CAFE_IMG, size = 48 * C.s;
+  if (imgOk(IMG.cafe1)) ctx.drawImage(IMG.cafe1, C.x, C.y, size, size);
+  if (imgOk(IMG.cafe2)) ctx.drawImage(IMG.cafe2, C.x + size, C.y, size, size);
+  ctx.fillStyle = '#2a1f14'; ctx.fillRect(0, C.y + size, W, 3);   // lattian etureuna
+
+  // myyjä: klikkaa = juomalista
+  const bh = !cafeUI.menu && mouseIn(BARISTA.x, BARISTA.y, BARISTA.w, BARISTA.h);
+  if (bh) {
+    hoverAny = true;
+    outline(BARISTA.x - 4, BARISTA.y - 4, BARISTA.w + 8, BARISTA.h + 8, 4, '#ffffff');
+    if (mouse.clicked) { mouse.clicked = false; Sound.click(); cafeUI.menu = true; cafeSay(cafeUI.barista, 'WHAT WOULD YOU LIKE?', 2.5); }
+  }
+
+  // browtit syvyysjärjestyksessä (takana olevat ensin)
+  const list = cafeUI.npcs.map((n) => ({ id: n.id, o: n, lane: n.lane, npc: true })).concat([{ id: save.skin, o: me, lane: 8, npc: false }]);
+  list.sort((a, b) => a.lane - b.lane);
+  for (const e of list) {
+    const jitter = !e.npc && me.fx === 'coffee' ? Math.round((Math.random() - 0.5) * 6) : 0;
+    const sway = !e.npc && me.fx === 'tea' ? Math.sin(time * 3) * 6 : 0;
+    const r = drawCafeBrowt(e.id, e.o, e.lane, jitter + sway);
+    const o = e.o, handX = r.x + (o.facing < 0 ? 26 : r.size - 26), handY = r.y + r.size - 30;
+    if (e.npc && o.drink) drawDrink(o.drink, handX, handY, 3);
+    if (!e.npc && o.drink) {   // oma juoma nousee suulle ja laskee
+      const up = Math.round(Math.abs(Math.sin(o.drinkT * 2.5)) * 30);
+      drawDrink(o.drink, handX, handY - up, 3);
+    }
+    // vieraan browtin voi klikata: se hyppää ja sanoo jotain
+    if (e.npc && !cafeUI.menu && mouseIn(r.x + 20, r.y + 20, r.size - 40, r.size - 20)) {
+      hoverAny = true;
+      if (mouse.clicked) { mouse.clicked = false; cafeHop(o); Sound.jump(); cafeSay(o, CAFE_TALK[(Math.random() * CAFE_TALK.length) | 0]); }
+    }
+    if (o.bubble > 0) drawSpeech(r.x + r.size / 2, r.y - 10, o.word);
+  }
+  if (cafeUI.barista.bubble > 0) drawSpeech(BARISTA.x + BARISTA.w + 60, BARISTA.y + 20, cafeUI.barista.word);   // kupla myyjän vieressä
+  drawParticles(cafeUI.parts, 0, 0);
+
+  // lattian napautus = oma browt kävelee siihen
+  if (!cafeUI.menu && mouse.clicked && mouse.y > CAFE_FLOOR - 40 && mouse.y < ORDER_BTN.y - 4) {
+    mouse.clicked = false; me.target = mouse.x - (TILE * CAFE_S) / 2;
+  }
+
+  // yläpalkki ja alapalkki
+  if (uiButton(24, 24, 170, 56, '< BACK')) { setState('lobby'); return; }
+  const tw = textWidth('CAFE', 5) + 40;   // nimikyltti
+  ctx.fillStyle = '#21180F'; ctx.fillRect(W / 2 - tw / 2, 18, tw, 54);
+  ctx.fillStyle = '#5e3e22'; ctx.fillRect(W / 2 - tw / 2 + 4, 22, tw - 8, 46);
+  drawText('CAFE', W / 2, 28, 5, '#ffe3a8', 'center', '#21180F');
+  drawCoinPanel(W - 264, 24);
+  if (uiButton(ORDER_BTN.x, ORDER_BTN.y, ORDER_BTN.w, ORDER_BTN.h, 'DRINKS', GREEN_BTN)) { cafeUI.menu = true; cafeSay(cafeUI.barista, 'WHAT WOULD YOU LIKE?', 2.5); }
+  if (cafeUI.msgT > 0) drawMsgBox(cafeUI.msg, 528, cafeUI.msgColor);
+  else drawText(TOUCH.on ? 'TAP THE FLOOR TO WALK - TAP A BROWT TO SAY HI' : 'ARROWS = WALK   CLICK A BROWT = SAY HI   ENTER = DRINKS', 640, 530, 2, '#ffe3a8', 'center', '#000000');
+  if (cafeUI.menu) drawDrinkMenu();
+}
+function drawDrinkMenu() {
+  ctx.fillStyle = 'rgba(10,6,2,0.6)'; ctx.fillRect(0, 0, W, H);
+  const pw = 700, ph = 400, px = (W - pw) / 2, py = 96;
+  drawPanel(px, py, pw, ph, '#f6ead2', '#4a3018');
+  drawText('DRINKS', W / 2, py + 22, 5, '#4a3018', 'center');
+  if (uiButton(px + pw - 64, py + 14, 48, 48, 'X')) { cafeUI.menu = false; return; }
+  const cw = 200, gap = 20, x0 = px + (pw - (3 * cw + 2 * gap)) / 2;
+  DRINKS.forEach((d, i) => {
+    const x = x0 + i * (cw + gap), y = py + 82;
+    ctx.fillStyle = '#4a3018'; ctx.fillRect(x, y, cw, 270);
+    ctx.fillStyle = '#fffaf0'; ctx.fillRect(x + 4, y + 4, cw - 8, 262);
+    ctx.fillStyle = '#e9d9b8'; ctx.fillRect(x + 4, y + 4, cw - 8, 100);
+    drawDrink(d.id, x + cw / 2, y + 96 + Math.round(Math.sin(time * 3 + i) * 3), 7);
+    drawText(d.name, x + cw / 2, y + 118, textWidth(d.name, 3) <= cw - 16 ? 3 : 2, '#4a3018', 'center');
+    const pr = String(d.price), tw = 30 + textWidth(pr, 4), tx = Math.round(x + cw / 2 - tw / 2);
+    ctx.drawImage(ART.coin, tx, y + 150, 24, 24);
+    drawText(pr, tx + 30, y + 152, 4, '#5B5834');
+    drawText((i + 1) + '', x + 16, y + 12, 2, '#8a6a40');
+    if (uiButton(x + 20, y + 196, cw - 40, 52, 'BUY', GREEN_BTN)) buyDrink(d);
+  });
+  drawText(TOUCH.on ? 'TAP X TO CLOSE' : '1 / 2 / 3 = BUY    ESC = CLOSE', W / 2, py + ph - 26, 2, '#8a6a40', 'center');
+}
+// kyltti lobbyssä: kahvilan kuva ja teksti CAFE
+function drawCafeSign() {
+  const b = CAFE_SIGN, hov = mouseIn(b.x, b.y, b.w, b.h);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(b.x + 4, b.y + 6, b.w, b.h);
+  ctx.fillStyle = '#4a3018'; ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.fillStyle = hov ? '#7a5434' : '#5e3e22'; ctx.fillRect(b.x + 4, b.y + 4, b.w - 8, b.h - 8);
+  if (imgOk(IMG.cafe1)) ctx.drawImage(IMG.cafe1, b.x + 10, b.y + 10, 64, 64);
+  ctx.fillStyle = '#4a3018'; ctx.fillRect(b.x + 8, b.y + 8, 68, 2); ctx.fillRect(b.x + 8, b.y + 74, 68, 2);
+  drawText('CAFE', b.x + 148, b.y + 16, 5, '#ffe3a8', 'center', '#2a1a0c');
+  drawDrink('coffee', b.x + 148, b.y + 78, 2);
+  if (hov) {
+    hoverAny = true;
+    outline(b.x - 6, b.y - 6, b.w + 12, b.h + 12, 4, '#ffffff');
+    if (mouse.clicked) { mouse.clicked = false; Sound.click(); setState('cafe'); }
   }
 }
 
@@ -2620,6 +2887,7 @@ function frame(now) {
   else if (state === 'shop') updateShop(dt);
   else if (state === 'skins') updateSkins(dt);
   else if (state === 'calendar') updateCalendar(dt);
+  else if (state === 'cafe') updateCafe(dt);
 
   if (state === 'loading') drawLoading();
   else if (state === 'lobby') drawLobby();
@@ -2628,6 +2896,7 @@ function frame(now) {
   else if (state === 'shop') drawShop();
   else if (state === 'skins') drawSkins();
   else if (state === 'calendar') drawCalendar();
+  else if (state === 'cafe') drawCafe();
 
   updateParticles(uiParticles, dt);
   drawParticles(uiParticles, 0, 0);
