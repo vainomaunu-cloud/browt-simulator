@@ -14,7 +14,7 @@
 // ---------------- Perusasetukset (näitä voi muuttaa) ----------------
 const W = 1024, H = 576;   // pelin oma resoluutio, skaalautuu ikkunan kokoon
 const TILE = 48;           // ruudun ja browtin koko (48x48)
-const PRICES = { cosmic: 50, angry: 75, exotic: 100, litwick: 150 };   // kaupan hinnat kolikkoina
+const PRICES = { cosmic: 50, angry: 75, exotic: 100, litwick: 150, killer: 200 };   // kaupan hinnat kolikkoina
 const ADVENT = { days: 24, coins: 50, prizeDay: 24, prize: 'christmas' };   // joulukalenteri: joka luukusta 50 kolikkoa, luukusta 24 christmas browt
 const STEP = 1 / 120;      // fysiikan aika-askel sekunteina
 
@@ -128,6 +128,14 @@ const SKINS = {
     fill: '#f3eaff', border: '#4a2a7a', text: '#4a2a7a',
     btn: { fill: '#a171de', hover: '#c39af0', border: '#3a1f63', text: '#ffffff', shadow: '#3a1f63' },
   },
+  killer: {
+    name: 'KILLER BROWT', short: 'KILLER', price: PRICES.killer, front: 'killerFront', side: 'killerSide', back: 'killerBack',
+    drop: { front: 0, side: 0, back: 0 }, colors: ['#FFDD00', '#7BD839', '#ADADAD', '#535353'], theme: 'night',
+    power: { kind: 'knife', text: 'STABS WITH A KNIFE', hint: 'X = STAB' },               // voima: lyö veitsellä edessä olevia
+    trail: null,
+    fill: '#f2f7e6', border: '#2a2a2a', text: '#2a2a2a',
+    btn: { fill: '#5a5a5a', hover: '#7a7a7a', border: '#1a1a1a', text: '#FFDD00', shadow: '#1a1a1a' },
+  },
   // joulukalenterin luukusta 24 (ei myydä kaupassa)
   christmas: {
     name: 'CHRISTMAS BROWT', short: 'CHRISTMAS', price: 0, calendar: true, front: 'christmasFront', side: 'christmasSide', back: 'christmasBack',
@@ -138,8 +146,8 @@ const SKINS = {
     btn: { fill: '#e8483a', hover: '#f27c6e', border: '#1f5a2a', text: '#ffffff', shadow: '#8a1c1c' },
   },
 };
-const SKIN_ORDER = ['browt', 'cosmic', 'angry', 'exotic', 'litwick', 'christmas'];   // järjestys Skins-ruudulla
-const SHOP_ITEMS = ['cosmic', 'angry', 'exotic', 'litwick'];          // mitä kaupassa myydään
+const SKIN_ORDER = ['browt', 'cosmic', 'angry', 'exotic', 'litwick', 'killer', 'christmas'];   // järjestys Skins-ruudulla
+const SHOP_ITEMS = ['cosmic', 'angry', 'exotic', 'litwick', 'killer'];          // mitä kaupassa myydään
 
 // ---------------- Parkour-kentät (level.js ja level2.js) ----------------
 const LEVELS = [
@@ -152,7 +160,7 @@ const LEVELS = [
 // ---------------- Tallennus (kolikot ja skinit säilyvät) ----------------
 const SAVE_KEY = 'browtSimulator.save.v1';
 function defaultSave() {
-  return { coins: 0, owned: { browt: true, cosmic: false, angry: false, exotic: false, litwick: false, christmas: false }, skin: 'browt', bests: { p1: null, p2: null }, completions: 0, muted: false,
+  return { coins: 0, owned: { browt: true, cosmic: false, angry: false, exotic: false, litwick: false, killer: false, christmas: false }, skin: 'browt', bests: { p1: null, p2: null }, completions: 0, muted: false,
     advent: { year: 0, opened: [] } };   // advent = joulukalenterin avatut luukut
 }
 function loadSave() {
@@ -196,6 +204,8 @@ const IMAGE_FILES = {
   christmasBack: ['christmas browt back.png', 'christams browt back.png', 'chistmas browt back.png'],
   exoticFront: ['exotic browt front.png', 'exotic browt.png'], exoticSide: 'exotic browt side.png', exoticBack: 'exotic browt back.png',
   litwickFront: 'litwick browt front.png', litwickSide: 'litwick browt side.png', litwickBack: 'litwick browt back.png',
+  killerFront: ['killer browt.png', 'killer browt front.png'], killerSide: 'killer browt side.png', killerBack: 'killer browt back.png',
+  knife: ['KNIFE.png', 'knife.png'],   // killer browtin veitsi
   // kahvila: kuva 1 vasemmalle (myyjä ja tiski), kuva 2 oikealle (nojatuoli)
   cafe1: ['restaraunt 1.png', 'restaurant 1.png'], cafe2: ['restARAUNT 2.png', 'restaraunt 2.png', 'restaurant 2.png'],
   couch: 'couch.png', lamp: 'lamp.png',   // kahvilan sohva ja kattolamppu
@@ -350,7 +360,7 @@ function drawTouchControls() {
     ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r - 2, 0, Math.PI * 2); ctx.stroke();
     if (b.power) {   // voiman nimi napissa (THROW / BOOM)
-      const word = pw.kind === 'blast' ? 'BOOM' : pw.kind === 'ghost' ? 'FIRE' : 'THROW';
+      const word = pw.kind === 'blast' ? 'BOOM' : pw.kind === 'ghost' ? 'FIRE' : pw.kind === 'knife' ? 'STAB' : 'THROW';
       drawText(word, b.x, b.y - 7, 2, '#fff27a', 'center');
     } else drawTouchIcon(b.icon, b.x, b.y, '#ffffff');
     ctx.globalAlpha = 1;
@@ -402,6 +412,7 @@ const Sound = {
   fire() { this.tone(300, 0.3, 'sawtooth', 0.05, 70); this.tone(150, 0.25, 'square', 0.03, 60); }, // pombo ampuu
   throwSnow() { this.tone(900, 0.08, 'triangle', 0.05, 400); },                                    // lumipallo lentää
   boom() { this.tone(170, 0.4, 'sawtooth', 0.1, 40); this.tone(90, 0.45, 'square', 0.08, 30, 0.03); this.tone(1400, 0.07, 'square', 0.03, 300); }, // exotic räjähtää
+  swish() { this.tone(1300, 0.09, 'sawtooth', 0.04, 250); this.tone(700, 0.06, 'square', 0.02, 1500, 0.02); },   // veitsen viuhaisu
   ghost() { this.tone(420, 0.18, 'sine', 0.07, 900); this.tone(640, 0.14, 'triangle', 0.03, 1200, 0.05); },   // aaveliekki
   slurp() { this.tone(300, 0.12, 'triangle', 0.05, 500); this.tone(350, 0.12, 'triangle', 0.05, 600, 0.15); this.tone(400, 0.16, 'triangle', 0.05, 700, 0.3); },   // juoma
   burp() { this.tone(140, 0.35, 'sawtooth', 0.08, 70); },   // browt kola
@@ -1060,7 +1071,7 @@ function startLevel(i) {
   const spawn = { x: L.start.c * TILE + TILE / 2 - p.w / 2, y: (L.start.r + 1) * TILE - p.h };
   p.x = spawn.x; p.y = spawn.y;
   P = { level: currentLevel, L, p, spawn, cam: { x: 0, y: 0 }, look: 70, acc: 0, time: 0, timerOn: false, deaths: 0, paused: false,
-    won: false, wonT: 0, newBest: false, msg: 'REACH THE FLAG!', msgT: 2.5, parts: [], foes: makeFoes(L), fire: [], pops: [], shots: [], blasts: [], throwT: 0 };
+    won: false, wonT: 0, newBest: false, msg: 'REACH THE FLAG!', msgT: 2.5, parts: [], foes: makeFoes(L), fire: [], pops: [], shots: [], blasts: [], throwT: 0, stabT: 0 };
   P.cam.x = clamp(p.x + p.w / 2 - W / 2 + P.look, 0, Math.max(0, L.width - W));
   P.cam.y = clamp(p.y + p.h / 2 - H * 0.55, 0, camMaxY(L));
   setState('play');
@@ -1107,6 +1118,7 @@ function updatePlay(dt) {
   const p = P.p;
   if (!P.won && wasPressed('Space', 'ArrowUp', 'KeyW')) p.jumpBuf = PHYS.jumpBuffer;
   P.throwT = Math.max(0, P.throwT - dt);
+  P.stabT = Math.max(0, P.stabT - dt);
   if (!P.won && !p.dead && wasPressed('KeyX', 'KeyJ')) throwPower();
   if (!P.timerOn && !P.won && (isDown('ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD') || p.jumpBuf > 0)) P.timerOn = true;
   if (P.timerOn && !P.won) P.time += dt;
@@ -1293,6 +1305,7 @@ function resetFoes() {
   P.fire.length = 0;
   P.shots.length = 0;
   P.blasts.length = 0;
+  P.stabT = 0;
 }
 const onScreen = (o) => o.x - P.cam.x > -80 && o.x - P.cam.x < W + 80 && o.y - P.cam.y > -80 && o.y - P.cam.y < H + 80;
 function circleHitsBox(cx, cy, r, x, y, w, h) {
@@ -1439,9 +1452,57 @@ function blastPower() {
   }
   p.sx = 1.3; p.sy = 0.75;
 }
+// killer browt: veitsen isku eteenpäin (reach = ulottuvuus pikseleinä, wait = odotus, life = heilautuksen kesto)
+const KNIFE = { reach: 78, wait: 0.35, dmg: 2, life: 0.22 };
+function knifeBox() {
+  const p = P.p, cx = p.x + p.w / 2;
+  return { x: p.facing > 0 ? cx - 6 : cx - KNIFE.reach, y: p.y - 26, w: KNIFE.reach + 6, h: p.h + 34 };
+}
+function knifePower() {
+  const p = P.p, b = knifeBox();
+  P.throwT = KNIFE.wait; P.stabT = KNIFE.life; P.stabDir = p.facing;
+  Sound.swish();
+  for (const f of P.foes) {
+    if (!f.dead && boxesHit(b, f)) {
+      hitFoe(f, KNIFE.dmg, 'SLASH!');
+      burst(P.parts, f.x + f.w / 2, f.y + f.h / 2, ['#ffffff', '#ADADAD', '#FFDD00'], 10, 200, { up: 60, life: 0.35, g: 400 });
+    }
+  }
+  for (let j = P.fire.length - 1; j >= 0; j--) {   // veitsellä voi lyödä tulipallon rikki
+    const q = P.fire[j];
+    if (q.x > b.x && q.x < b.x + b.w && q.y > b.y && q.y < b.y + b.h) {
+      burst(P.parts, q.x, q.y, ['#F24B21', '#F3A339', '#fff27a'], 8, 160, { up: 40, life: 0.3 });
+      P.fire.splice(j, 1);
+    }
+  }
+  p.sx = 1.15; p.sy = 0.92;
+}
+function boxesHit(a, f) { return a.x < f.x + f.w && a.x + a.w > f.x && a.y < f.y + f.h && a.y + a.h > f.y; }
+// veitsi heilahtaa ylhäältä eteen alas, ja perään jää valkoinen viuhahdus
+function drawKnifeSwing(cx, cy) {
+  if (!P.stabT || P.p.dead) return;
+  const p = P.p, d = P.stabDir || 1, k = 1 - P.stabT / KNIFE.life;
+  const ease = 1 - (1 - k) * (1 - k);
+  const a0 = -0.7, a1 = 2.3, a = a0 + (a1 - a0) * ease;
+  const px = Math.round(p.x + p.w / 2 + d * 10 - cx), py = Math.round(p.y + p.h / 2 - 4 - cy);
+  ctx.save();
+  ctx.translate(px, py); ctx.scale(d, 1);
+  ctx.globalAlpha = 0.7 * (1 - k * 0.6);   // viuhahdus
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.arc(0, 0, 46, a0 - Math.PI / 2 + 0.2, a - Math.PI / 2, false); ctx.stroke();
+  ctx.strokeStyle = '#d8d8d8'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, 36, a0 - Math.PI / 2 + 0.4, a - Math.PI / 2, false); ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.rotate(a);
+  const img = IMG.knife;
+  if (imgOk(img)) ctx.drawImage(img, -22, -52);   // kahva (noin 22,30) on kiertopisteessä
+  else { ctx.fillStyle = '#ADADAD'; ctx.fillRect(-3, -44, 6, 30); ctx.fillStyle = '#525252'; ctx.fillRect(-3, -14, 6, 12); }
+  ctx.restore();
+}
 function throwPower() {
   const pw = SKINS[save.skin].power, p = P.p;
   if (pw && pw.kind === 'blast' && P.throwT <= 0) { blastPower(); return; }
+  if (pw && pw.kind === 'knife' && P.throwT <= 0) { knifePower(); return; }
   if (!pw || !THROWS[pw.kind] || P.throwT > 0) return;
   const T = THROWS[pw.kind];
   P.throwT = T.wait;
@@ -1798,6 +1859,7 @@ function drawPlay() {
   drawFoes(cx, cy);
   drawParticles(P.parts, cx, cy);
   drawPlayer(cx, cy);
+  drawKnifeSwing(cx, cy);
   drawFire(cx, cy);
   drawShots(cx, cy);
   for (const q of P.pops) {
@@ -2533,9 +2595,48 @@ function drawCandleRoom(x, y, w, h) {
   }
   ctx.restore();
 }
+// killer browtin tausta: pimeä metsä, täysikuu ja sumua
+function drawNightWoods(x, y, w, h) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  const bands = 7, top = h - 34;
+  for (let i = 0; i < bands; i++) {
+    ctx.fillStyle = mix('#05070d', '#1d2638', i / (bands - 1));
+    ctx.fillRect(x, y + Math.floor((i * top) / bands), w, Math.ceil(top / bands) + 1);
+  }
+  for (let i = 0; i < 14; i++) {   // tähdet
+    ctx.fillStyle = (time * 2 + i) % 5 < 4 ? '#ffffff' : '#5a6a8a';
+    ctx.fillRect(x + (hash(i, 41) % w), y + 6 + (hash(i, 43) % Math.max(1, Math.floor(top / 2))), 2, 2);
+  }
+  const mx = x + w - 34, my = y + 30;   // kuu
+  ctx.globalAlpha = 0.15; ctx.fillStyle = '#fff6c8';
+  ctx.beginPath(); ctx.arc(mx, my, 26, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1; ctx.fillStyle = '#f4efd2';
+  ctx.beginPath(); ctx.arc(mx, my, 15, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#d8d1ad'; ctx.fillRect(mx - 6, my - 4, 4, 4); ctx.fillRect(mx + 4, my + 4, 5, 3);
+  for (let i = 0; i < 6; i++) {   // kuolleet puut reunoilla
+    const tx = x + 10 + Math.round((i * (w - 20)) / 5);
+    if (Math.abs(tx - (x + w / 2)) < 50) continue;
+    const th = 50 + (hash(i, 47) % 40), by = y + top;
+    ctx.fillStyle = '#0b0e16';
+    ctx.fillRect(tx - 4, by - th, 8, th);
+    ctx.fillRect(tx - 16, by - th + 12, 14, 4); ctx.fillRect(tx - 16, by - th + 4, 4, 10);
+    ctx.fillRect(tx + 2, by - th + 22, 14, 4); ctx.fillRect(tx + 12, by - th + 12, 4, 12);
+  }
+  ctx.fillStyle = '#121820'; ctx.fillRect(x, y + top, w, 34);
+  ctx.fillStyle = '#26303f'; ctx.fillRect(x, y + top, w, 4);
+  ctx.globalAlpha = 0.18; ctx.fillStyle = '#c8d4e8';   // sumu
+  for (let i = 0; i < 5; i++) {
+    const fx = x + ((hash(i, 53) % w) + time * (8 + i * 3)) % (w + 80) - 40;
+    ctx.fillRect(Math.round(fx), y + top - 8 - (i % 2) * 6, 60, 8);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
 function drawSkinWindow(id, x, y, w, h) {
   const th = SKINS[id].theme;
   if (th === 'candle') drawCandleRoom(x, y, w, h);
+  else if (th === 'night') drawNightWoods(x, y, w, h);
   else if (th === 'tropic') drawTropic(x, y, w, h);
   else if (th === 'cosmic') drawStarry(x, y, w, h);
   else if (th === 'fire') drawFiery(x, y, w, h);
