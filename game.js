@@ -14,7 +14,7 @@
 // ---------------- Perusasetukset (näitä voi muuttaa) ----------------
 const W = 1024, H = 576;   // pelin oma resoluutio, skaalautuu ikkunan kokoon
 const TILE = 48;           // ruudun ja browtin koko (48x48)
-const PRICES = { cosmic: 50, angry: 75, exotic: 100 };   // kaupan hinnat kolikkoina
+const PRICES = { cosmic: 50, angry: 75, exotic: 100, litwick: 150 };   // kaupan hinnat kolikkoina
 const ADVENT = { days: 24, coins: 50, prizeDay: 24, prize: 'christmas' };   // joulukalenteri: joka luukusta 50 kolikkoa, luukusta 24 christmas browt
 const STEP = 1 / 120;      // fysiikan aika-askel sekunteina
 
@@ -120,6 +120,13 @@ const SKINS = {
     fill: '#e6fff4', border: '#1f6a55', text: '#1f6a55',
     btn: { fill: '#3fbf94', hover: '#6fd9b3', border: '#14513f', text: '#ffffff', shadow: '#14513f' },
   },
+  litwick: {
+    name: 'LITWICK BROWT', short: 'LITWICK', price: PRICES.litwick, front: 'litwickFront', side: 'litwickSide', back: 'litwickBack',
+    drop: { front: 0, side: 0, back: 0 }, colors: ['#A171DE', '#DEA6EF', '#EFEFEF', '#7B7B7B'], theme: 'candle',
+    trail: { colors: ['#A171DE', '#DEA6EF', '#c78bff', '#ffffff'], vy: -60, g: -40 },              // violetteja liekkejä
+    fill: '#f3eaff', border: '#4a2a7a', text: '#4a2a7a',
+    btn: { fill: '#a171de', hover: '#c39af0', border: '#3a1f63', text: '#ffffff', shadow: '#3a1f63' },
+  },
   // joulukalenterin luukusta 24 (ei myydä kaupassa)
   christmas: {
     name: 'CHRISTMAS BROWT', short: 'CHRISTMAS', price: 0, calendar: true, front: 'christmasFront', side: 'christmasSide', back: 'christmasBack',
@@ -130,8 +137,8 @@ const SKINS = {
     btn: { fill: '#e8483a', hover: '#f27c6e', border: '#1f5a2a', text: '#ffffff', shadow: '#8a1c1c' },
   },
 };
-const SKIN_ORDER = ['browt', 'cosmic', 'angry', 'exotic', 'christmas'];   // järjestys Skins-ruudulla
-const SHOP_ITEMS = ['cosmic', 'angry', 'exotic'];          // mitä kaupassa myydään
+const SKIN_ORDER = ['browt', 'cosmic', 'angry', 'exotic', 'litwick', 'christmas'];   // järjestys Skins-ruudulla
+const SHOP_ITEMS = ['cosmic', 'angry', 'exotic', 'litwick'];          // mitä kaupassa myydään
 
 // ---------------- Parkour-kentät (level.js ja level2.js) ----------------
 const LEVELS = [
@@ -144,7 +151,7 @@ const LEVELS = [
 // ---------------- Tallennus (kolikot ja skinit säilyvät) ----------------
 const SAVE_KEY = 'browtSimulator.save.v1';
 function defaultSave() {
-  return { coins: 0, owned: { browt: true, cosmic: false, angry: false, exotic: false, christmas: false }, skin: 'browt', bests: { p1: null, p2: null }, completions: 0, muted: false,
+  return { coins: 0, owned: { browt: true, cosmic: false, angry: false, exotic: false, litwick: false, christmas: false }, skin: 'browt', bests: { p1: null, p2: null }, completions: 0, muted: false,
     advent: { year: 0, opened: [] } };   // advent = joulukalenterin avatut luukut
 }
 function loadSave() {
@@ -187,6 +194,7 @@ const IMAGE_FILES = {
   christmasSide: ['christmas browt side.png', 'christams browt side.png', 'chistmas browt side.png'],
   christmasBack: ['christmas browt back.png', 'christams browt back.png', 'chistmas browt back.png'],
   exoticFront: ['exotic browt front.png', 'exotic browt.png'], exoticSide: 'exotic browt side.png', exoticBack: 'exotic browt back.png',
+  litwickFront: 'litwick browt front.png', litwickSide: 'litwick browt side.png', litwickBack: 'litwick browt back.png',
 };
 const OPTIONAL_IMAGES = ['christmasFront', 'christmasSide', 'christmasBack'];
 const IMG = {};
@@ -940,7 +948,8 @@ function uiButton(x, y, w, h, label, o) {
 function drawBadge(x, y, w, h, label) {
   ctx.fillStyle = '#2f5d1f'; ctx.fillRect(x, y, w, h);
   ctx.fillStyle = '#6AD73C'; ctx.fillRect(x + 4, y + 4, w - 8, h - 8);
-  drawText(label, x + w / 2, y + Math.round((h - 21) / 2), 3, '#ffffff', 'center', '#2f5d1f');
+  const s = textWidth(label, 3) <= w - 12 ? 3 : 2;   // kapeaan merkkiin pienempi teksti
+  drawText(label, x + w / 2, y + Math.round((h - 7 * s) / 2), s, '#ffffff', 'center', '#2f5d1f');
 }
 let shownCoins = save.coins;
 function drawCoinPanel(x, y) {
@@ -1835,9 +1844,12 @@ function drawStall(x, y, hov) {
   ctx.fillStyle = '#d8a468'; ctx.fillRect(x + 40, y + 4 + sb, 140, 4);
   drawText('SHOP', x + 110, y + 9 + sb, 5, '#fff3c4', 'center', '#6e4626');
   // myynnissä olevat browtit seisovat tiskillä
-  const step = SHOP_ITEMS.length > 2 ? 68 : 96, mid = (i) => x + 110 + Math.round((i - (SHOP_ITEMS.length - 1) / 2) * step);
+  // monta browtia: pienemmät kuvat ja kapeammat hintalaput, jotta kaikki mahtuvat kojuun
+  const ni = SHOP_ITEMS.length, many = ni > 3;
+  const step = many ? 54 : ni > 2 ? 68 : 96, mid = (i) => x + 110 + Math.round((i - (ni - 1) / 2) * step);
+  const ss = many ? 1.5 : 2, half = (TILE * ss) / 2, tw = many ? 50 : 56;
   SHOP_ITEMS.forEach((id, i) => {
-    drawSprite(skinImg(id, 'front'), mid(i) - 48, y + 98 + Math.round(Math.sin(time * 2.5 + i * 1.7) * 3), 2);
+    drawSprite(skinImg(id, 'front'), mid(i) - half, y + 194 - half * 2 + Math.round(Math.sin(time * 2.5 + i * 1.7) * 3), ss);
   });
   // tiski
   ctx.fillStyle = '#8a5a2e'; ctx.fillRect(x - 6, y + 194, 232, 14);
@@ -1847,14 +1859,14 @@ function drawStall(x, y, hov) {
   ctx.fillRect(x + 217, y + 208, 3, 64);
   // hintalaput tiskin edessä
   SHOP_ITEMS.forEach((id, i) => {
-    const tx = mid(i) - 28, ty = y + 222;
-    ctx.fillStyle = '#5B5834'; ctx.fillRect(tx, ty, 56, 28);
-    ctx.fillStyle = '#fffdf0'; ctx.fillRect(tx + 2, ty + 2, 52, 24);
+    const tx = mid(i) - tw / 2, ty = y + 222;
+    ctx.fillStyle = '#5B5834'; ctx.fillRect(tx, ty, tw, 28);
+    ctx.fillStyle = '#fffdf0'; ctx.fillRect(tx + 2, ty + 2, tw - 4, 24);
     if (!save.owned[id]) {   // kolikko + hinta keskelle lappua
-      const pr = String(SKINS[id].price), lx = Math.round(tx + 28 - (15 + textWidth(pr, 2)) / 2);
-      ctx.drawImage(ART.coin, lx, ty + 8, 12, 12); drawText(pr, lx + 15, ty + 7, 2, '#5B5834');
+      const pr = String(SKINS[id].price), cs = many ? 10 : 12, lx = Math.round(tx + tw / 2 - (cs + 3 + textWidth(pr, 2)) / 2);
+      ctx.drawImage(ART.coin, lx, ty + 14 - cs / 2, cs, cs); drawText(pr, lx + cs + 3, ty + 7, 2, '#5B5834');
     }
-    else drawText('SOLD', tx + 28, ty + 7, 2, '#b8302a', 'center');
+    else drawText('SOLD', tx + tw / 2, ty + 7, 2, '#b8302a', 'center');
   });
   if (hov) { ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x - 6, y, 232, 272); }
 }
@@ -2130,9 +2142,43 @@ function drawTropic(x, y, w, h) {
   ctx.fillStyle = '#6b3f1f'; ctx.fillRect(tx + 2, ty + 8, 6, 6); ctx.fillRect(tx + 10, ty + 9, 6, 6);   // kookospähkinät
   ctx.restore();
 }
+// litwick browtin tausta: hämärä huone, kynttilöitä ja leijuvia violetteja liekkejä
+function drawCandleRoom(x, y, w, h) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  const bands = 7, top = h - 34;
+  for (let i = 0; i < bands; i++) {
+    ctx.fillStyle = mix('#140a26', '#3b2160', i / (bands - 1));
+    ctx.fillRect(x, y + Math.floor((i * top) / bands), w, Math.ceil(top / bands) + 1);
+  }
+  ctx.fillStyle = '#2a1a40'; ctx.fillRect(x, y + top, w, 34);
+  ctx.fillStyle = '#4a3070'; ctx.fillRect(x, y + top, w, 4);
+  for (let i = 0; i < 5; i++) {   // kynttilät reunoilla (keskellä seisoo browt)
+    const cx = x + 14 + Math.round((i * (w - 28)) / 4);
+    if (Math.abs(cx - (x + w / 2)) < 50) continue;
+    const ch = 18 + (hash(i, 7) % 18), by = y + top + 6, f = Math.round(Math.sin(time * 9 + i * 2) * 1.5);
+    ctx.globalAlpha = 0.18; ctx.fillStyle = '#c78bff';
+    ctx.beginPath(); ctx.arc(cx, by - ch - 8, 24, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#e8e0f0'; ctx.fillRect(cx - 5, by - ch, 10, ch);
+    ctx.fillStyle = '#c8bcd8'; ctx.fillRect(cx + 2, by - ch, 3, ch);
+    ctx.fillStyle = '#A171DE'; ctx.fillRect(cx - 4, by - ch - 12 + f, 8, 10);
+    ctx.fillStyle = '#DEA6EF'; ctx.fillRect(cx - 2, by - ch - 9 + f, 4, 6);
+  }
+  for (let i = 0; i < 16; i++) {   // leijuvat liekit
+    const sp = 14 + (hash(i, 23) % 20);
+    const fx = x + (hash(i, 29) % w) + Math.sin(time * 2 + i) * 4;
+    const fy = y + top - ((time * sp + (hash(i, 31) % top)) % top);
+    const s = i % 4 ? 2 : 4;
+    ctx.fillStyle = i % 3 ? '#A171DE' : '#DEA6EF';
+    ctx.fillRect(Math.round(fx), Math.round(fy), s, s);
+  }
+  ctx.restore();
+}
 function drawSkinWindow(id, x, y, w, h) {
   const th = SKINS[id].theme;
-  if (th === 'tropic') drawTropic(x, y, w, h);
+  if (th === 'candle') drawCandleRoom(x, y, w, h);
+  else if (th === 'tropic') drawTropic(x, y, w, h);
   else if (th === 'cosmic') drawStarry(x, y, w, h);
   else if (th === 'fire') drawFiery(x, y, w, h);
   else if (th === 'snow') drawSnowy(x, y, w, h);
@@ -2140,25 +2186,26 @@ function drawSkinWindow(id, x, y, w, h) {
 }
 // browt pyörii ympäri: edestä, sivulta, takaa, toiselta sivulta
 const TURNTABLE = [['front', false], ['side', false], ['back', false], ['side', true]];
-function drawShopCard(id, x, y, w, h, phase) {
+function drawShopCard(id, x, y, w, h, phase, ns) {
   const sk = SKINS[id], owned = save.owned[id], eq = save.skin === id;
   if (shopUI.shake > 0 && shopUI.shakeId === id) x += Math.round(Math.sin(time * 70) * 8 * (shopUI.shake / 0.35));
   drawPanel(x, y, w, h, sk.fill, sk.border);
   drawSkinWindow(id, x + 20, y + 20, w - 40, 220);
   const v = TURNTABLE[Math.floor(time / 0.9 + phase) % 4];
-  drawSprite(skinImg(id, v[0]), x + w / 2 - 96, y + 32 + sk.drop[v[0]] * 4 + Math.round(Math.sin(time * 3 + phase) * 4), 4, v[1]);
-  const ns = textWidth(sk.name, 4) <= w - 24 ? 4 : 3;   // pitkä nimi pienemmällä
-  drawText(sk.name, x + w / 2, y + 256 + (ns === 3 ? 4 : 0), ns, sk.text, 'center');
-  const bx = x + w / 2 - 110, by = y + 340;
+  const sc = w - 40 >= 192 ? 4 : 3, sp = TILE * sc;   // browtin suurennos
+  drawSprite(skinImg(id, v[0]), x + w / 2 - sp / 2, y + 224 - sp + sk.drop[v[0]] * sc + Math.round(Math.sin(time * 3 + phase) * 4), sc, v[1]);
+  // ns = nimen koko (sama kaikissa korteissa)
+  drawText(sk.name, x + w / 2, y + 256 + (4 - ns) * 4, ns, sk.text, 'center');
+  const bw = Math.min(220, w - 24), bx = Math.round(x + w / 2 - bw / 2), by = y + 340;
   if (!owned) {
     const pw = 46 + textWidth(String(sk.price), 5), px = Math.round(x + w / 2 - pw / 2);
     ctx.drawImage(ART.coin, px, y + 296, 36, 36);
     drawText(String(sk.price), px + 46, y + 299, 5, '#5B5834');
-    if (uiButton(bx, by, 220, 52, 'BUY', sk.btn)) buySkin(id, x + w / 2);
+    if (uiButton(bx, by, bw, 52, 'BUY', sk.btn)) buySkin(id, x + w / 2);
   } else {
     drawText('OWNED', x + w / 2, y + 302, 3, '#3f7a2a', 'center');
-    if (eq) drawBadge(bx, by, 220, 52, 'EQUIPPED');
-    else if (uiButton(bx, by, 220, 52, 'EQUIP', GREEN_BTN)) { save.skin = id; writeSave(); Sound.coin(); }
+    if (eq) drawBadge(bx, by, bw, 52, 'EQUIPPED');
+    else if (uiButton(bx, by, bw, 52, 'EQUIP', GREEN_BTN)) { save.skin = id; writeSave(); Sound.coin(); }
   }
 }
 function drawShop() {
@@ -2171,8 +2218,10 @@ function drawShop() {
   if (uiButton(24, 24, 170, 56, '< BACK')) { setState('lobby'); return; }
   drawCoinPanel(W - 264, 24);
   // tuotekortit vierekkäin
-  const n = SHOP_ITEMS.length, gap = n > 2 ? 20 : 40, w = Math.min(360, Math.floor((W - 48 - (n - 1) * gap) / n)), x0 = Math.round((W - (SHOP_ITEMS.length * w + (SHOP_ITEMS.length - 1) * gap)) / 2);
-  SHOP_ITEMS.forEach((id, i) => drawShopCard(id, x0 + i * (w + gap), 104, w, 404, i * 2));
+  const n = SHOP_ITEMS.length, gap = n > 3 ? 16 : n > 2 ? 20 : 40, w = Math.min(360, Math.floor((W - 48 - (n - 1) * gap) / n)), x0 = Math.round((W - (SHOP_ITEMS.length * w + (SHOP_ITEMS.length - 1) * gap)) / 2);
+  // nimien koko: suurin, johon jokaisen browtin nimi mahtuu
+  const ns = [4, 3, 2].find((s) => SHOP_ITEMS.every((id) => textWidth(SKINS[id].name, s) <= w - 20)) || 2;
+  SHOP_ITEMS.forEach((id, i) => drawShopCard(id, x0 + i * (w + gap), 104, w, 404, i * 2, ns));
   if (shopUI.msgT > 0) drawMsgBox(shopUI.msg, 524, shopUI.color);
   else if (nextShopItem()) drawMsgBox('PLAY PARKOUR TO GET COINS! (+' + LEVELS.map((lv) => lv.reward).join(' / +') + ')', 524, '#6e4626');
   else drawMsgBox('YOU OWN ALL THE BROWTS!', 524, '#3f7a2a');
@@ -2212,7 +2261,11 @@ function drawSkins() {
   // kortit vierekkäin (kapeammat, kun browteja on enemmän)
   const n = SKIN_ORDER.length, gap = n > 4 ? 10 : 14, w = Math.min(280, Math.floor((W - 32 - (n - 1) * gap) / n));
   const x0 = Math.round((W - (n * w + (n - 1) * gap)) / 2);
-  const sc = w >= 224 ? 4 : 3, ss = TILE * sc;   // browtin suurennos korttiin
+  const sc = Math.max(2, Math.min(4, Math.floor((w - 32) / TILE))), ss = TILE * sc;   // browtin suurennos korttiin (mahtuu ikkunaan)
+  // nimet samankokoisina: koko nimi, jos se mahtuu kaikissa korteissa, muuten lyhyt nimi (COSMIC, ANGRY...)
+  const fitsAll = (short, s) => SKIN_ORDER.every((id) => textWidth(short ? SKINS[id].short : SKINS[id].name, s) <= w - 14);
+  const nameStyle = [{ short: false, s: 3 }, { short: false, s: 2 }, { short: true, s: 3 }, { short: true, s: 2 }]
+    .find((o) => fitsAll(o.short, o.s)) || { short: true, s: 2 };
   for (let i = 0; i < n; i++) {
     const id = SKIN_ORDER[i], sk = SKINS[id];
     const x = x0 + i * (w + gap), y = 112, h = 400, sx = Math.round(x + w / 2 - ss / 2), sy = y + 220 - ss;
@@ -2224,22 +2277,21 @@ function drawSkins() {
       if (ART.silhouettes && ART.silhouettes[id]) ctx.drawImage(ART.silhouettes[id], sx, sy, ss, ss);
       ctx.drawImage(ART.lock, sx + ss / 2 - 21, sy + ss / 2 - 28, 42, 48);
     }
-    let nm = sk.name, ns = 3;   // pitkä nimi pienemmällä tai lyhyenä
-    if (textWidth(nm, 3) > w - 14) ns = 2;
-    if (textWidth(nm, 2) > w - 14) { nm = sk.short; ns = textWidth(nm, 3) <= w - 14 ? 3 : 2; }
+    const nm = nameStyle.short ? sk.short : sk.name, ns = nameStyle.s;
     drawText(nm, x + w / 2, y + 246 + (ns === 2 ? 4 : 0), ns, '#5B5834', 'center');
     const bx = x + 16, by = y + 318, bw = w - 32, bh = 52;
+    const fit = (o, label) => Object.assign({}, o, { scale: textWidth(label, 3) <= bw - 16 ? 3 : 2 });   // kapeaan nappiin pienempi teksti
     if (owned && sk.power) drawWrapped(sk.power.text, x + w / 2, y + 284, w - 16, '#3f7a2a');   // skinin voima
     if (!owned) {
       if (sk.calendar) {   // christmas browt saadaan joulukalenterista
         drawWrapped('CALENDAR DOOR ' + ADVENT.prizeDay, x + w / 2, y + 284, w - 16, sk.text);
-        if (uiButton(bx, by, bw, bh, 'CALENDAR', sk.btn)) { setState('calendar'); return; }
+        if (uiButton(bx, by, bw, bh, 'CALENDAR', fit(sk.btn, 'CALENDAR'))) { setState('calendar'); return; }
       } else {
         drawWrapped('SHOP: ' + sk.price + ' COINS', x + w / 2, y + 284, w - 16, sk.text);
-        if (uiButton(bx, by, bw, bh, 'SHOP', sk.btn)) { setState('shop'); return; }
+        if (uiButton(bx, by, bw, bh, 'SHOP', fit(sk.btn, 'SHOP'))) { setState('shop'); return; }
       }
     } else if (eq) drawBadge(bx, by, bw, bh, 'EQUIPPED');
-    else if (uiButton(bx, by, bw, bh, 'EQUIP', GREEN_BTN)) {
+    else if (uiButton(bx, by, bw, bh, 'EQUIP', fit(GREEN_BTN, 'EQUIP'))) {
       save.skin = id; writeSave(); Sound.coin();
       burst(uiParticles, x + w / 2, y + 130, sk.colors, 30, 300, { up: 100, life: 0.9, g: 500 });
     }
