@@ -1920,10 +1920,8 @@ function drawLobby() {
   lobbyImageButton(SKINS_BTN, () => setState('skins'), false);
   if (state !== 'lobby') return;
 
-  // kolikot + vinkit
+  // kolikot
   drawCoinPanel(652, 40);
-  drawText(LEVELS.map((lv) => lv.name + ' = +' + lv.reward).join('   '), 772, 132, 2, '#ffffff', 'center', '#2f4a1a');
-  drawText('SHOP: ' + SHOP_ITEMS.map((id) => SKINS[id].short + ' ' + SKINS[id].price).join(', '), 772, 156, 2, '#ffffff', 'center', '#2f4a1a');
 
   // joulukalenteri
   drawLobbyCalendar();
