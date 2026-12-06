@@ -123,6 +123,7 @@ const SKINS = {
   litwick: {
     name: 'LITWICK BROWT', short: 'LITWICK', price: PRICES.litwick, front: 'litwickFront', side: 'litwickSide', back: 'litwickBack',
     drop: { front: 0, side: 0, back: 0 }, colors: ['#A171DE', '#DEA6EF', '#EFEFEF', '#7B7B7B'], theme: 'candle',
+    power: { kind: 'ghost', text: 'SHOOTS GHOST FIRE', hint: 'X = GHOST FIRE' },          // voima: aaveliekki menee vihollisten läpi
     trail: { colors: ['#A171DE', '#DEA6EF', '#c78bff', '#ffffff'], vy: -60, g: -40 },              // violetteja liekkejä
     fill: '#f3eaff', border: '#4a2a7a', text: '#4a2a7a',
     btn: { fill: '#a171de', hover: '#c39af0', border: '#3a1f63', text: '#ffffff', shadow: '#3a1f63' },
@@ -346,7 +347,7 @@ function drawTouchControls() {
     ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r - 2, 0, Math.PI * 2); ctx.stroke();
     if (b.power) {   // voiman nimi napissa (THROW / BOOM)
-      const word = pw.kind === 'blast' ? 'BOOM' : 'THROW';
+      const word = pw.kind === 'blast' ? 'BOOM' : pw.kind === 'ghost' ? 'FIRE' : 'THROW';
       drawText(word, b.x, b.y - 7, 2, '#fff27a', 'center');
     } else drawTouchIcon(b.icon, b.x, b.y, '#ffffff');
     ctx.globalAlpha = 1;
@@ -398,6 +399,7 @@ const Sound = {
   fire() { this.tone(300, 0.3, 'sawtooth', 0.05, 70); this.tone(150, 0.25, 'square', 0.03, 60); }, // pombo ampuu
   throwSnow() { this.tone(900, 0.08, 'triangle', 0.05, 400); },                                    // lumipallo lentää
   boom() { this.tone(170, 0.4, 'sawtooth', 0.1, 40); this.tone(90, 0.45, 'square', 0.08, 30, 0.03); this.tone(1400, 0.07, 'square', 0.03, 300); }, // exotic räjähtää
+  ghost() { this.tone(420, 0.18, 'sine', 0.07, 900); this.tone(640, 0.14, 'triangle', 0.03, 1200, 0.05); },   // aaveliekki
   oink() { this.tone(300, 0.09, 'square', 0.05, 200); this.tone(260, 0.12, 'square', 0.05, 150, 0.1); }, // possu röhkäisee
   door() {   // kalenterin luukku narahtaa auki ja kolikko kilahtaa
     this.tone(150, 0.12, 'square', 0.04, 240);
@@ -1409,7 +1411,10 @@ function stompGecku(f) {
 const THROWS = {
   snow: { speed: 560, up: 40, g: 300, r: 6, life: 1.2, dmg: 1, wait: 0.3, bounces: 0, colors: ['#ffffff', '#d8ecff', '#a8d8ff'] },
   pig: { speed: 420, up: 180, g: 1200, r: 10, life: 2.2, dmg: 2, wait: 0.5, bounces: 2, colors: ['#6ccf3a', '#9be36b', '#2f6a1a'] },
+  // litwick: aaveliekki lentää suoraan (ei painovoimaa) ja menee vihollisten läpi (pierce)
+  ghost: { speed: 380, up: 0, g: 0, r: 10, life: 1.1, dmg: 1, wait: 0.45, bounces: 0, pierce: true, colors: ['#A171DE', '#DEA6EF', '#c78bff', '#ffffff'] },
 };
+const HIT_TEXT = { snow: 'SPLAT!', pig: 'OINK!', ghost: 'BURN!' };   // teksti, kun gecku litistyy
 // exotic browt: räjähdys browtin ympärillä (r = säde pikseleinä, wait = odotusaika sekunteina)
 const BLAST = { r: 110, wait: 1.0, dmg: 3, life: 0.35 };
 function blastPower() {
@@ -1436,9 +1441,9 @@ function throwPower() {
   P.throwT = T.wait;
   // heitto lähtee matalalta, jotta se osuu pieneen geckuun
   P.shots.push({ kind: pw.kind, x: p.x + p.w / 2 + p.facing * 16, y: p.y + p.h - 14, vx: p.facing * T.speed + p.vx * 0.3, vy: -T.up,
-    life: T.life, bounces: T.bounces, t: 0 });
+    life: T.life, bounces: T.bounces, t: 0, hit: [] });
   p.sx = 1.15; p.sy = 0.9;
-  if (pw.kind === 'pig') Sound.oink(); else Sound.throwSnow();
+  if (pw.kind === 'pig') Sound.oink(); else if (pw.kind === 'ghost') Sound.ghost(); else Sound.throwSnow();
 }
 // osuma viholliseen: gecku litistyy heti, pombolta lähtee dmg verran elämää
 function hitFoe(f, dmg, text) {
@@ -1459,6 +1464,8 @@ function stepShots(dt) {
     s.t += dt; s.life -= dt;
     s.vy = Math.min(PHYS.maxFall, s.vy + T.g * dt);
     s.x += s.vx * dt; s.y += s.vy * dt;
+    if (s.kind === 'ghost' && Math.random() < 0.3)   // aaveliekin perään jää violetteja kipinöitä
+      burst(P.parts, s.x - Math.sign(s.vx) * 8, s.y, T.colors, 1, 30, { up: 30, life: 0.35, g: -80 });
     let gone = s.life <= 0 || s.y > L.height + 50 || solidAt(L, Math.floor(s.x / TILE), Math.floor(s.y / TILE));   // seinä
     const c = Math.floor(s.x / TILE), r = Math.floor((s.y + T.r) / TILE), t = tileAt(L, c, r);
     const floor = t === '#' || t === 'S' || (t === '-' && s.vy > 0 && s.y + T.r - r * TILE < 16);
@@ -1469,8 +1476,10 @@ function stepShots(dt) {
     }
     if (!gone) {   // osuuko viholliseen?
       for (const f of P.foes) {
-        if (f.dead || !circleHitsBox(s.x, s.y, T.r, f.x, f.y, f.w, f.h)) continue;
-        hitFoe(f, T.dmg, s.kind === 'pig' ? 'OINK!' : 'SPLAT!'); gone = true; break;
+        if (f.dead || s.hit.includes(f) || !circleHitsBox(s.x, s.y, T.r, f.x, f.y, f.w, f.h)) continue;
+        hitFoe(f, T.dmg, HIT_TEXT[s.kind]);
+        if (T.pierce) { s.hit.push(f); continue; }   // aaveliekki jatkaa matkaa
+        gone = true; break;
       }
     }
     if (!gone) {   // lumipallo ja possu sammuttavat pombon tulen
@@ -1489,6 +1498,20 @@ function stepShots(dt) {
     }
   }
 }
+// litwickin aaveliekki: violetti pikseliliekki, jonka häntä lepattaa taaksepäin
+function drawGhostFlame(x, y, left, t) {
+  const d = left ? 1 : -1, f = Math.floor(t * 16) % 2;   // d = hännän suunta
+  ctx.globalAlpha = 0.25; ctx.fillStyle = '#c78bff';
+  ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#7a4ab8'; ctx.fillRect(x - 8, y - 8, 16, 16);
+  ctx.fillRect(x + d * 8 - (d < 0 ? 8 : 0), y - 6 + f * 2, 8, 10);
+  ctx.fillRect(x + d * 16 - (d < 0 ? 6 : 0), y - 4 + (1 - f) * 2, 6, 6);
+  ctx.fillStyle = '#A171DE'; ctx.fillRect(x - 6, y - 6, 12, 12);
+  ctx.fillRect(x + d * 6 - (d < 0 ? 6 : 0), y - 4 + f * 2, 6, 6);
+  ctx.fillStyle = '#DEA6EF'; ctx.fillRect(x - 4, y - 4, 7, 7);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 2 - d, y - 2, 3, 3);
+}
 function drawShots(cx, cy) {
   for (const s of P.shots) {
     const x = Math.round(s.x - cx), y = Math.round(s.y - cy);
@@ -1497,7 +1520,8 @@ function drawShots(cx, cy) {
       ctx.save(); ctx.translate(x, y); ctx.scale(flip ? -1 : 1, 1);
       ctx.drawImage(img, -img.width / 2, -img.height / 2 - 1);
       ctx.restore();
-    } else ctx.drawImage(ART.snowball, x - 6, y - 6);
+    } else if (s.kind === 'ghost') drawGhostFlame(x, y + Math.round(Math.sin(s.t * 18) * 2), s.vx < 0, s.t);
+    else ctx.drawImage(ART.snowball, x - 6, y - 6);
   }
   // exotic browtin räjähdys: välähdys ja laajeneva värikäs rengas
   for (const b of P.blasts) {
